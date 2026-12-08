@@ -1,0 +1,2779 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="RiparazioniOK" />
+  <title>RIPARAZIONI OK — Gestionale Assistenza Elettrodomestici</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #f1f5f9; color: #0f172a; }
+    .print-exact { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    /* Menu hover rapido sul nome cliente */
+    .client-hover-wrap { position: relative; display: inline-block; }
+    .client-hover-menu { display: none; position: absolute; left: 0; top: 100%; z-index: 60; min-width: 235px; padding-top: 4px; }
+    .client-hover-wrap:hover .client-hover-menu, .client-hover-wrap:focus-within .client-hover-menu { display: block; }
+    /* Firma digitale touch */
+    #sig-canvas { touch-action: none; cursor: crosshair; }
+    /* Animazioni Fidelity Card & Compleanno */
+    @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+    .fidelity-shimmer {
+      background: linear-gradient(120deg, #1e3a8a 0%, #172554 40%, #ca8a04 50%, #172554 60%, #1e3a8a 100%);
+      background-size: 200% 100%;
+      animation: shimmer 5s linear infinite;
+    }
+    @keyframes flicker { 0%,100% { transform: scale(1) rotate(-2deg); opacity: 1; } 50% { transform: scale(1.18) rotate(3deg); opacity: .85; } }
+    .flame { animation: flicker .45s infinite alternate; transform-origin: center bottom; }
+    @keyframes floatUp { 0% { transform: translateY(20px); opacity: .9; } 50% { transform: translateY(-14px); opacity: 1; } 100% { transform: translateY(20px); opacity: .9; } }
+    .balloon { animation: floatUp 3.2s ease-in-out infinite; }
+    @keyframes confettiFall { 0% { transform: translateY(-20px) rotate(0deg); opacity: 1; } 100% { transform: translateY(240px) rotate(360deg); opacity: 0; } }
+    .confetti-piece { position: absolute; width: 8px; height: 14px; top: -10px; animation: confettiFall 2.8s linear infinite; }
+    /* Area stampa dedicata */
+    #print-stage { display: none; }
+    @media print {
+      body { background: #fff !important; margin: 0 !important; padding: 0 !important; }
+      #app-root, #modal-root, #toast-container, #fidelity-public-view { display: none !important; }
+      #print-stage { display: block !important; width: 100% !important; }
+      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- AREA STAMPA PDF -->
+  <div id="print-stage"></div>
+
+  <!-- VISTA PUBBLICA CARTOLINA FIDELITY (?fidelity=...) -->
+  <div id="fidelity-public-view" class="hidden min-h-screen bg-slate-900 py-6 px-3 flex items-center justify-center"></div>
+
+  <!-- APPLICAZIONE PRINCIPALE -->
+  <div id="app-root" class="min-h-screen flex flex-col">
+    <!-- HEADER -->
+    <header class="bg-blue-950 text-white shadow-xl sticky top-0 z-40 border-b-2 border-yellow-400">
+      <div class="max-w-7xl mx-auto px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div id="header-logo-btn" onclick="window.triggerLogoUpload()" title="Clicca per caricare un logo personalizzato" class="cursor-pointer select-none flex items-center"></div>
+          <div class="hidden sm:block leading-tight">
+            <div class="text-xs text-yellow-400 font-extrabold tracking-wider uppercase">Centro Assistenza Elettrodomestici</div>
+            <div class="text-[11px] text-blue-200">Via Mura dei Francesi 144/146, Ciampino (RM) • Tel. 06 24597461</div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <!-- Indicatore Cloud -->
+          <div id="cloud-status-badge" class="flex items-center gap-1.5 bg-blue-900/90 border border-blue-700 px-2.5 py-1 rounded-full text-xs font-semibold">
+            <span id="cloud-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="cloud-text" class="hidden md:inline">Connessione...</span>
+          </div>
+
+          <!-- Cerca Cliente Globale -->
+          <button onclick="window.openGlobalClientSearch()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-extrabold text-xs px-3 py-1.5 rounded-xl flex items-center gap-1.5 shadow">
+            <i class="fa-solid fa-magnifying-glass"></i><span class="hidden sm:inline">Cerca Cliente</span>
+          </button>
+
+          <!-- Selettore Ruolo -->
+          <div class="bg-blue-900 p-0.5 rounded-xl border border-blue-700 flex text-xs font-bold">
+            <button id="btn-role-sede" onclick="window.switchRole('sede')" class="px-2.5 py-1 rounded-lg transition">Sede</button>
+            <button id="btn-role-tecnico" onclick="window.switchRole('tecnico')" class="px-2.5 py-1 rounded-lg transition">App Tecnico</button>
+          </div>
+
+          <!-- Pulsanti Sync & Backup -->
+          <button id="btn-sync-modal" onclick="window.openSyncModal()" class="bg-blue-800 hover:bg-blue-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-blue-600 flex items-center gap-1">
+            <i class="fa-solid fa-mobile-screen-button text-yellow-400"></i><span class="hidden lg:inline">Sync Tecnici</span>
+          </button>
+          <button id="btn-backup-modal" onclick="window.openBackupModal()" class="bg-blue-800 hover:bg-blue-700 text-white text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-blue-600 flex items-center gap-1">
+            <i class="fa-solid fa-database text-yellow-400"></i><span class="hidden lg:inline">Backup</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- BARRA DI NAVIGAZIONE SEDE (7 SEZIONI) -->
+      <nav id="sede-nav" class="bg-blue-900 border-t border-blue-800 overflow-x-auto">
+        <div class="max-w-7xl mx-auto px-2 flex gap-1 py-1.5 text-xs font-semibold whitespace-nowrap">
+          <button onclick="window.setTab('dashboard')" data-tab="dashboard" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-gauge-high"></i>Dashboard & Schede</button>
+          <button onclick="window.setTab('nuova')" data-tab="nuova" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-file-circle-plus"></i>Nuova / Modifica Scheda</button>
+          <button onclick="window.setTab('diagnosi')" data-tab="diagnosi" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-stethoscope"></i>Archivio Guasti</button>
+          <button onclick="window.setTab('magazzino')" data-tab="magazzino" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-boxes-stacked"></i>Magazzino Ricambi</button>
+          <button onclick="window.setTab('amministrazione')" data-tab="amministrazione" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-chart-line"></i>Amministrazione & Report</button>
+          <button onclick="window.setTab('ricevute')" data-tab="ricevute" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-receipt"></i>Ricevute & Documenti</button>
+          <button onclick="window.setTab('fidelity')" data-tab="fidelity" class="nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5"><i class="fa-solid fa-cake-candles text-yellow-300"></i>Fidelity & Compleanni</button>
+          <!-- TASTO A TENDINA SOSPESI / ATTESA RICAMBI -->
+          <div id="nav-suspended-wrap" class="relative inline-block ml-auto"></div>
+        </div>
+      </nav>
+    </header>
+
+    <input type="file" id="logo-file-input" accept="image/*" class="hidden" onchange="window.handleLogoUpload(event)" />
+
+    <!-- CONTENUTO PRINCIPALE -->
+    <main id="main-content" class="flex-1 max-w-7xl w-full mx-auto px-3 py-4"></main>
+  </div>
+
+  <!-- MODALI -->
+  <div id="modal-root" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto"></div>
+
+  <!-- NOTIFICHE TOAST -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-[70] flex flex-col gap-2 max-w-sm"></div>
+
+  <script>
+    /* =========================================================================
+       1. IDENTITÀ AZIENDALE & COSTANTI OPERATIVE
+       ========================================================================= */
+    const COMPANY = {
+      name: "RIPARAZIONI OK",
+      address: "Via Mura dei Francesi 144/146, 00043 Ciampino (RM)",
+      piva: "16772691008",
+      web: "www.riparazioniok.it",
+      tel: "06 24597461",
+      cell: "339 4033231",
+      email: "riparazioniok@gmail.com"
+    };
+
+    const TECHS = ["Battista", "Alessandro"];
+    const APPLIANCES = ["Lavatrice", "Lavastoviglie", "Frigorifero", "Forno", "Asciugatrice", "Piano Cottura", "Congelatore", "Altro"];
+    const STATUSES = ["Nuova", "Assegnata al Tecnico", "In lavorazione", "Sospeso - In attesa ricambi", "Completata", "Preventivo non accettato", "Non riparabile"];
+    const CLOSED_STATUSES = ["Completata", "Preventivo non accettato", "Non riparabile"];
+    const isClosedStatus = (s) => CLOSED_STATUSES.includes(s);
+    const PAY_METHODS = ["Pagamento Contanti", "Pagamento POS", "Pagamento Bonifico Istantaneo"];
+    const CALLOUT_FEE = 50.00;
+
+    // Configurazione Firebase Firestore (progetto riparazioniok-2f726)
+    const DEFAULT_FB_CONFIG = {
+      apiKey: "AIzaSyD6XVcmj5Gir2w8nAykW3-EgUSk91Q367c",
+      authDomain: "riparazioniok-2f726.firebaseapp.com",
+      projectId: "riparazioniok-2f726",
+      storageBucket: "riparazioniok-2f726.firebasestorage.app",
+      messagingSenderId: "135282148424",
+      appId: "1:135282148424:web:f08ae2924968bb868e047d",
+      measurementId: "G-X74V02Y0W9"
+    };
+
+    const DEFAULT_DIAGNOSI = [
+      { id: "d1", appliance: "Lavatrice", brand: "Electrolux / Rex", code: "E20", symptom: "Non scarica acqua", checks: "Controllare filtro, tubo scarico, trappola aria e impedenza pompa scarico.", parts: "Pompa scarico magnetica" },
+      { id: "d2", appliance: "Lavastoviglie", brand: "Bosch / Siemens", code: "E15", symptom: "Acqua nel fondo / Antiallagamento", checks: "Verificare perdita pozzetto, guarnizione vasca e galleggiante polistirolo.", parts: "Kit guarnizione pozzetto" },
+      { id: "d3", appliance: "Frigorifero", brand: "Whirlpool / Indesit", code: "NTC", symptom: "Non raffredda vano frigo, freezer ok", checks: "Verificare sbrinamento evaporatore, ventola interna, resistenza defrost e sonda NTC.", parts: "Sonda NTC / Resistenza sbrinamento" },
+      { id: "d4", appliance: "Forno", brand: "Ariston / Hotpoint", code: "SALTA", symptom: "Fa scattare salvavita a caldo", checks: "Misurare isolamento verso terra di resistenza cielo, suola e circolare.", parts: "Resistenza forno circolare / inferiore" }
+    ];
+
+    const state = {
+      role: "sede",
+      techName: "Battista",
+      tab: "dashboard",
+      tickets: [],
+      diagnosi: [],
+      ricambi: [],
+      vendite: [],
+      fidelity: [],
+      filters: { q: "", tech: "", status: "", quick: "all" },
+      editingTicketId: null,
+      selectedReceiptId: null,
+      expandedAdminPeriod: null,
+      adminPayPeriod: "Mensile",
+      techActiveTicketId: null,
+      techFilter: "open",
+      lastCalloutClosedTicket: null,
+      soundEnabled: false,
+      audioCtx: null,
+      knownTicketIds: new Set(),
+      knownNoticeKeys: new Set(),
+      firstSnapshotDone: false,
+      netlifyUrl: localStorage.getItem("rok_netlify_url") || "https://gilded-genie-c9357b.netlify.app",
+      customLogo: localStorage.getItem("rok_custom_logo") || "",
+      db: null,
+      cloudStatus: "connecting",
+      sigHasDrawn: false
+    };
+
+    /* =========================================================================
+       2. UTILITY & NOTIFICHE TOAST
+       ========================================================================= */
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    const num = (v) => { const n = parseFloat(String(v ?? "0").replace(",", ".")); return isNaN(n) ? 0 : n; };
+    const eur = (v) => "€ " + num(v).toFixed(2).replace(".", ",");
+    const todayISO = () => new Date().toISOString().slice(0, 10);
+    const uid = (p = "ID") => p + "-" + Date.now().toString(36).toUpperCase() + "-" + Math.random().toString(36).slice(2, 5).toUpperCase();
+    const cleanPhone = (p) => String(p || "").replace(/[^\d+]/g, "");
+    const waPhone = (p) => {
+      let d = String(p || "").replace(/\D/g, "");
+      if (d.length === 10 && d.startsWith("3")) d = "39" + d;
+      return d;
+    };
+    const mapsUrl = (t) => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent([t.address, t.cap, t.city].filter(Boolean).join(", "));
+
+    function toast(msg, type = "ok") {
+      const box = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      const cls = type === "err" ? "bg-red-600 text-white" : type === "warn" ? "bg-amber-500 text-slate-950" : "bg-blue-950 text-white border-l-4 border-yellow-400";
+      el.className = `${cls} px-4 py-2.5 rounded-xl shadow-xl text-xs font-semibold flex items-center gap-2 transition-all`;
+      el.innerHTML = `<i class="fa-solid ${type === "err" ? "fa-circle-exclamation" : type === "warn" ? "fa-triangle-exclamation" : "fa-circle-check text-yellow-400"}"></i><span>${esc(msg)}</span>`;
+      box.appendChild(el);
+      setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 250); }, 3400);
+    }
+
+    function copyTextSafe(text, okMsg = "Copiato!") {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        toast(okMsg);
+      } catch {
+        toast("Copia manualmente il testo selezionato", "warn");
+      }
+      ta.remove();
+    }
+
+    /* =========================================================================
+       3. LOGO VETTORIALE SVG ORIGINALE (OBLÒ LAVATRICE) & UPLOAD CUSTOM
+       ========================================================================= */
+    function getLogoSVG(compact = false) {
+      if (state.customLogo) {
+        return `<img src="${state.customLogo}" alt="RIPARAZIONI OK" class="${compact ? 'h-11' : 'h-14'} w-auto rounded-lg object-contain bg-blue-950 p-0.5" />`;
+      }
+      const w = compact ? 134 : 172;
+      const h = compact ? 44 : 58;
+      return `
+        <svg width="${w}" height="${h}" viewBox="0 0 210 70" xmlns="http://www.w3.org/2000/svg" class="block">
+          <rect width="210" height="70" rx="10" fill="#1e3a8a"/>
+          <text x="105" y="22" text-anchor="middle" fill="#facc15" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="19" letter-spacing="1.8">RIPARAZIONI</text>
+          <g transform="translate(86,47)">
+            <circle cx="0" cy="0" r="18" fill="#facc15" stroke="#fde047" stroke-width="1.5"/>
+            <circle cx="0" cy="0" r="13.5" fill="#172554"/>
+            <clipPath id="obloClip"><circle cx="0" cy="0" r="12.5"/></clipPath>
+            <g clip-path="url(#obloClip)">
+              <path d="M-15,2 Q-7,-4 0,2 T15,2 L15,15 L-15,15 Z" fill="#38bdf8"/>
+              <path d="M-15,6 Q-7,1 0,6 T15,6 L15,15 L-15,15 Z" fill="#0284c7" opacity="0.85"/>
+            </g>
+            <rect x="13" y="-5" width="4.5" height="10" rx="2" fill="#1e3a8a" stroke="#facc15" stroke-width="1.2"/>
+          </g>
+          <text x="112" y="61" fill="#facc15" font-family="Inter,Arial,sans-serif" font-weight="900" font-size="38">K</text>
+        </svg>`;
+    }
+
+    window.triggerLogoUpload = () => document.getElementById("logo-file-input").click();
+    window.handleLogoUpload = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => {
+        state.customLogo = r.result;
+        localStorage.setItem("rok_custom_logo", r.result);
+        renderHeaderLogo();
+        toast("Logo personalizzato salvato!");
+      };
+      r.readAsDataURL(f);
+    };
+    function renderHeaderLogo() {
+      const el = document.getElementById("header-logo-btn");
+      if (el) el.innerHTML = getLogoSVG(true);
+    }
+
+    /* =========================================================================
+       4. FIRESTORE REAL-TIME SYNC & CACHE OFFLINE
+       ========================================================================= */
+    function loadLocalCache() {
+      try {
+        state.tickets = JSON.parse(localStorage.getItem("rok_tickets") || "[]");
+        const meta = JSON.parse(localStorage.getItem("rok_meta") || "{}");
+        state.diagnosi = Array.isArray(meta.diagnosi) && meta.diagnosi.length ? meta.diagnosi : [...DEFAULT_DIAGNOSI];
+        state.ricambi = Array.isArray(meta.ricambi) ? meta.ricambi : [];
+        state.vendite = Array.isArray(meta.vendite) ? meta.vendite : [];
+        state.fidelity = Array.isArray(meta.fidelity) ? meta.fidelity : [];
+      } catch {
+        state.diagnosi = [...DEFAULT_DIAGNOSI];
+      }
+    }
+
+    function saveLocalCache() {
+      localStorage.setItem("rok_tickets", JSON.stringify(state.tickets));
+      localStorage.setItem("rok_meta", JSON.stringify({
+        diagnosi: state.diagnosi,
+        ricambi: state.ricambi,
+        vendite: state.vendite,
+        fidelity: state.fidelity
+      }));
+    }
+
+    function setCloudUI(status, detail = "") {
+      state.cloudStatus = status;
+      const dot = document.getElementById("cloud-dot");
+      const txt = document.getElementById("cloud-text");
+      if (!dot || !txt) return;
+      if (status === "live") {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400";
+        txt.textContent = "Cloud Live Attivo";
+      } else if (status === "connecting") {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse";
+        txt.textContent = "Connessione...";
+      } else {
+        dot.className = "w-2.5 h-2.5 rounded-full bg-red-500";
+        txt.textContent = detail || "Errore Cloud";
+      }
+    }
+
+    function getFirebaseConfig() {
+      const custom = localStorage.getItem("rok_fb_config");
+      if (custom) {
+        try { return JSON.parse(custom); } catch {}
+      }
+      return DEFAULT_FB_CONFIG;
+    }
+
+    function initFirebase() {
+      setCloudUI("connecting");
+      try {
+        const cfg = getFirebaseConfig();
+        if (!firebase.apps.length) firebase.initializeApp(cfg);
+        const db = firebase.firestore();
+        try { db.settings({ experimentalAutoDetectLongPolling: true }); } catch {}
+        state.db = db;
+
+        db.collection("riparazioniok_tickets").onSnapshot((snap) => {
+          const incoming = [];
+          let newForMe = null;
+          let newSedeNotice = null;
+          snap.forEach(doc => {
+            const d = doc.data();
+            if (d && d.id) {
+              incoming.push(d);
+              if (state.firstSnapshotDone && !state.knownTicketIds.has(d.id)) {
+                if (state.role === "tecnico" && d.tech === state.techName) newForMe = d;
+              }
+              if (d.techNoticeForSede) {
+                const nKey = `${d.id}|${d.updatedAt || ""}`;
+                if (state.firstSnapshotDone && !state.knownNoticeKeys.has(nKey) && state.role === "sede") {
+                  newSedeNotice = d;
+                }
+                state.knownNoticeKeys.add(nKey);
+              }
+            }
+          });
+          incoming.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+          state.tickets = incoming;
+          state.knownTicketIds = new Set(incoming.map(t => t.id));
+          state.firstSnapshotDone = true;
+          saveLocalCache();
+          setCloudUI("live");
+          renderMain();
+          if (newForMe) notifyNewTicket(newForMe);
+          if (newSedeNotice) {
+            playThreeToneChime();
+            const noticeText = newSedeNotice.techNoticeText || `${newSedeNotice.status} (${eur(newSedeNotice.amount)})`;
+            toast(`📢 ${newSedeNotice.tech} → ${newSedeNotice.code} (${newSedeNotice.clientName}): ${noticeText}`, "warn");
+          }
+        }, (err) => {
+          console.error("Firestore tickets error:", err);
+          setCloudUI("error", "Offline/Permessi");
+        });
+
+        db.collection("riparazioniok_meta").doc("main").onSnapshot((doc) => {
+          if (doc.exists) {
+            const m = doc.data() || {};
+            if (Array.isArray(m.diagnosi) && m.diagnosi.length) state.diagnosi = m.diagnosi;
+            if (Array.isArray(m.ricambi)) state.ricambi = m.ricambi;
+            if (Array.isArray(m.vendite)) state.vendite = m.vendite;
+            if (Array.isArray(m.fidelity)) state.fidelity = m.fidelity;
+            saveLocalCache();
+            renderMain();
+          }
+          setCloudUI("live");
+        }, (err) => {
+          console.error("Firestore meta error:", err);
+          setCloudUI("error", "Offline/Permessi");
+        });
+      } catch (e) {
+        console.error("Firebase init error:", e);
+        setCloudUI("error", "Errore Init");
+      }
+    }
+
+    async function syncTicketCloud(ticket) {
+      const idx = state.tickets.findIndex(t => t.id === ticket.id);
+      if (idx >= 0) state.tickets[idx] = ticket;
+      else state.tickets.unshift(ticket);
+      state.knownTicketIds.add(ticket.id);
+      if (ticket.techNoticeForSede) state.knownNoticeKeys.add(`${ticket.id}|${ticket.updatedAt || ""}`);
+      saveLocalCache();
+      if (state.db) {
+        try {
+          await state.db.collection("riparazioniok_tickets").doc(ticket.id).set(ticket, { merge: true });
+          setCloudUI("live");
+        } catch (e) {
+          setCloudUI("error", "Errore Sync");
+          toast("Salvato in locale (errore Cloud: " + e.message + ")", "warn");
+        }
+      }
+    }
+
+    async function deleteTicketCloud(id) {
+      state.tickets = state.tickets.filter(t => t.id !== id);
+      saveLocalCache();
+      if (state.db) {
+        try { await state.db.collection("riparazioniok_tickets").doc(id).delete(); } catch (e) { toast("Errore eliminazione Cloud", "warn"); }
+      }
+    }
+
+    async function syncMetaCloud() {
+      saveLocalCache();
+      if (state.db) {
+        try {
+          await state.db.collection("riparazioniok_meta").doc("main").set({
+            diagnosi: state.diagnosi,
+            ricambi: state.ricambi,
+            vendite: state.vendite,
+            fidelity: state.fidelity,
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+          setCloudUI("live");
+        } catch (e) {
+          setCloudUI("error", "Errore Sync");
+          toast("Archivio salvato in locale (errore Cloud)", "warn");
+        }
+      }
+    }
+
+    /* =========================================================================
+       5. AUDIO, VIBRAZIONE & NOTIFICHE APP TECNICO
+       ========================================================================= */
+    window.enableTechNotifications = async () => {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!state.audioCtx) state.audioCtx = new AC();
+        if (state.audioCtx.state === "suspended") await state.audioCtx.resume();
+        state.soundEnabled = true;
+        playThreeToneChime();
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        if ("Notification" in window && Notification.permission === "default") {
+          await Notification.requestPermission();
+        }
+        toast("Suoneria, vibrazione e notifiche attivate!");
+        renderMain();
+      } catch {
+        toast("Impossibile attivare audio su questo browser", "warn");
+      }
+    };
+
+    function playThreeToneChime() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = state.audioCtx || new AC();
+        state.audioCtx = ctx;
+        const now = ctx.currentTime;
+        [660, 880, 1174.66].forEach((freq, i) => {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = "triangle";
+          o.frequency.setValueAtTime(freq, now + i * 0.18);
+          g.gain.setValueAtTime(0.28, now + i * 0.18);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.18 + 0.35);
+          o.connect(g); g.connect(ctx.destination);
+          o.start(now + i * 0.18); o.stop(now + i * 0.18 + 0.36);
+        });
+      } catch {}
+    }
+
+    function notifyNewTicket(t) {
+      if (state.soundEnabled) playThreeToneChime();
+      if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 450]);
+      if ("Notification" in window && Notification.permission === "granted") {
+        new Notification("Nuova Scheda RIPARAZIONI OK", { body: `${t.clientName} — ${t.appliance} (${t.address})` });
+      }
+      toast(`Nuovo intervento assegnato: ${t.clientName}!`, "ok");
+    }
+
+    /* =========================================================================
+       6. FIDELITY CARD (-10% RINNOVO AUTOMATICO) & CARTOLINA COMPLEANNO
+       ========================================================================= */
+    function upsertFidelityFromClient({ title, name, phone, email, dob }) {
+      if (!dob || !name) return null;
+      const normName = name.trim().toLowerCase();
+      let card = state.fidelity.find(f => f.name.trim().toLowerCase() === normName || (phone && cleanPhone(f.phone) === cleanPhone(phone)));
+      if (card) {
+        card.title = title || card.title || "Sig.";
+        card.name = name.trim();
+        card.phone = phone || card.phone;
+        card.email = email || card.email;
+        card.dob = dob;
+      } else {
+        const nextNum = 1001 + state.fidelity.length;
+        card = {
+          id: uid("FID"),
+          code: `FID-ROK-${nextNum}`,
+          title: title || "Sig.",
+          name: name.trim(),
+          phone: phone || "",
+          email: email || "",
+          dob,
+          createdAt: todayISO()
+        };
+        state.fidelity.unshift(card);
+      }
+      syncMetaCloud();
+      return card;
+    }
+
+    function getFidelityDates(dob) {
+      if (!dob || dob.length < 10) return { isToday: false, validFrom: "-", validUntil: "-", md: "-" };
+      const now = new Date();
+      const [_, mm, dd] = dob.split("-").map(Number);
+      const isToday = (now.getMonth() + 1 === mm && now.getDate() === dd);
+      let startYear = now.getFullYear();
+      const thisYearBday = new Date(startYear, mm - 1, dd);
+      if (thisYearBday > new Date(now.getFullYear(), now.getMonth(), now.getDate())) startYear -= 1;
+      const from = new Date(startYear, mm - 1, dd);
+      const until = new Date(startYear + 1, mm - 1, dd);
+      const fmt = (d) => d.toLocaleDateString("it-IT");
+      return { isToday, validFrom: fmt(from), validUntil: fmt(until), md: `${String(dd).padStart(2,"0")}/${String(mm).padStart(2,"0")}` };
+    }
+
+    function getFidelityCardLink(card) {
+      const base = (state.netlifyUrl || window.location.origin + window.location.pathname).replace(/\/$/, "");
+      const params = new URLSearchParams({
+        fidelity: card.code,
+        fn: card.name,
+        ft: card.title || "Sig.",
+        fb: card.dob || ""
+      });
+      return `${base}/?${params.toString()}`;
+    }
+
+    window.playBirthdayJingle = () => {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AC();
+        const notes = [
+          [261.63,0.25],[261.63,0.25],[293.66,0.5],[261.63,0.5],[349.23,0.5],[329.63,0.9],
+          [261.63,0.25],[261.63,0.25],[293.66,0.5],[261.63,0.5],[392.00,0.5],[349.23,0.9],
+          [261.63,0.25],[261.63,0.25],[523.25,0.5],[440.00,0.5],[349.23,0.5],[329.63,0.5],[293.66,0.8],
+          [466.16,0.25],[466.16,0.25],[440.00,0.5],[349.23,0.5],[392.00,0.5],[349.23,1.0]
+        ];
+        let t = ctx.currentTime + 0.05;
+        notes.forEach(([freq, dur]) => {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = "sine";
+          o.frequency.setValueAtTime(freq, t);
+          g.gain.setValueAtTime(0.22, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.92);
+          o.connect(g); g.connect(ctx.destination);
+          o.start(t); o.stop(t + dur);
+          t += dur;
+        });
+      } catch { toast("Audio non supportato", "warn"); }
+    };
+
+    function buildFidelityCardHTML(card, isPublic = false) {
+      const d = getFidelityDates(card.dob);
+      const isFem = (card.title || "").toLowerCase().includes("ra");
+      const saluto = isFem ? `Cara ${esc(card.title)} ${esc(card.name)}` : `Caro ${esc(card.title || "Sig.")} ${esc(card.name)}`;
+      const confettiColors = ["#facc15","#38bdf8","#f43f5e","#4ade80","#c084fc","#fb923c"];
+      const confetti = Array.from({length: 18}, (_, i) =>
+        `<span class="confetti-piece" style="left:${(i*5.5)%98}%;background:${confettiColors[i%confettiColors.length]};animation-delay:${(i*0.18)%2.5}s;"></span>`
+      ).join("");
+      const link = getFidelityCardLink(card);
+      const waMsg = encodeURIComponent(`🎉 Tanti Auguri di Buon Compleanno ${card.title || ""} ${card.name}!\nIl team di ${COMPANY.name} ti regala la tua Fidelity Card -10% (Codice: ${card.code}), valida fino al ${d.validUntil} sulla prossima riparazione o sull'acquisto di ricambi in negozio!\n\nApri la tua cartolina digitale: ${link}\n📞 ${COMPANY.tel} / ${COMPANY.cell}`);
+      const mailSub = encodeURIComponent(`Tanti Auguri da ${COMPANY.name} — Fidelity Card -10%`);
+
+      return `
+        <div class="bg-white rounded-2xl shadow-2xl overflow-hidden max-w-xl w-full mx-auto border border-slate-200">
+          <div class="relative bg-gradient-to-b from-blue-950 via-blue-900 to-blue-800 text-white p-6 text-center overflow-hidden print-exact">
+            <div class="pointer-events-none absolute inset-0 overflow-hidden">${confetti}</div>
+            <div class="relative z-10 flex justify-center mb-3">${getLogoSVG(true)}</div>
+            <div class="relative z-10 flex items-center justify-center gap-6 my-2">
+              <div class="balloon text-3xl" style="animation-delay:.1s">🎈</div>
+              <svg width="92" height="82" viewBox="0 0 92 82" class="mx-auto drop-shadow-lg">
+                <g class="flame"><ellipse cx="32" cy="14" rx="3.5" ry="6" fill="#facc15"/><ellipse cx="32" cy="15" rx="1.8" ry="3.2" fill="#f97316"/></g>
+                <g class="flame" style="animation-delay:.15s"><ellipse cx="46" cy="11" rx="3.5" ry="6" fill="#facc15"/><ellipse cx="46" cy="12" rx="1.8" ry="3.2" fill="#f97316"/></g>
+                <g class="flame" style="animation-delay:.3s"><ellipse cx="60" cy="14" rx="3.5" ry="6" fill="#facc15"/><ellipse cx="60" cy="15" rx="1.8" ry="3.2" fill="#f97316"/></g>
+                <rect x="30" y="20" width="4" height="14" rx="1" fill="#f472b6"/>
+                <rect x="44" y="17" width="4" height="17" rx="1" fill="#38bdf8"/>
+                <rect x="58" y="20" width="4" height="14" rx="1" fill="#4ade80"/>
+                <rect x="16" y="34" width="60" height="20" rx="6" fill="#fde68a"/>
+                <path d="M16 40 Q24 47 32 40 T48 40 T64 40 T76 40 L76 34 L16 34 Z" fill="#ffffff"/>
+                <rect x="10" y="52" width="72" height="22" rx="6" fill="#f59e0b"/>
+                <rect x="6" y="73" width="80" height="5" rx="2.5" fill="#cbd5e1"/>
+              </svg>
+              <div class="balloon text-3xl" style="animation-delay:.7s">🎈</div>
+            </div>
+            <h2 class="relative z-10 text-2xl font-black text-yellow-400 tracking-tight">TANTI AUGURI DI BUON COMPLEANNO!</h2>
+            <button onclick="window.playBirthdayJingle()" class="relative z-10 mt-3 bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-extrabold text-xs px-4 py-2 rounded-full shadow-lg inline-flex items-center gap-2">
+              <i class="fa-solid fa-music"></i> Ascolta il Jingle di Augurio
+            </button>
+          </div>
+
+          <div class="p-5 space-y-4">
+            <p class="text-sm text-slate-700 leading-relaxed">
+              <strong>${saluto},</strong><br/>
+              tutto il team di <strong>${COMPANY.name}</strong> ti ringrazia per la fiducia e ti augura uno splendido compleanno!
+              Per festeggiare insieme, la tua <strong>Fidelity Card</strong> ti riserva uno <strong>sconto del 10%</strong> valido per un intero anno (con rinnovo automatico al prossimo compleanno), utilizzabile sulla tua prossima riparazione oppure come buono acquisto per ricambi presso il nostro negozio.
+            </p>
+
+            <div class="fidelity-shimmer print-exact text-white rounded-2xl p-5 shadow-xl border-2 border-yellow-400 relative overflow-hidden">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <div class="text-[10px] uppercase tracking-widest text-yellow-300 font-bold">Fidelity Card Ufficiale</div>
+                  <div class="text-xl font-black tracking-wide">${COMPANY.name}</div>
+                </div>
+                <div class="bg-yellow-400 text-blue-950 font-black text-lg px-3 py-1 rounded-xl shadow">-10%</div>
+              </div>
+              <div class="mt-4 flex flex-wrap justify-between items-end gap-2">
+                <div>
+                  <div class="text-[10px] uppercase text-blue-200">Titolare</div>
+                  <div class="text-base font-bold">${esc(card.title || "Sig.")} ${esc(card.name)}</div>
+                  <div class="text-xs font-mono text-yellow-300 mt-1">CODICE: ${esc(card.code)}</div>
+                </div>
+                <div class="text-right text-xs">
+                  <div class="text-blue-200">Valida fino al</div>
+                  <div class="font-extrabold text-yellow-300 text-sm">${esc(d.validUntil)}</div>
+                  <div class="text-[10px] text-blue-200">Rinnovo automatico annuale</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="text-[11px] text-slate-500 text-center">
+              ${COMPANY.address} • Tel. ${COMPANY.tel} • Cell. ${COMPANY.cell} • ${COMPANY.web}
+            </div>
+
+            <div class="flex flex-wrap gap-2 justify-center pt-2 border-t">
+              <button onclick="window.printFidelityCard('${esc(card.code)}')" class="bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5">
+                <i class="fa-solid fa-print"></i> Stampa / Salva PDF
+              </button>
+              ${!isPublic ? `
+                <a href="https://wa.me/${waPhone(card.phone)}?text=${waMsg}" target="_blank" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5">
+                  <i class="fa-brands fa-whatsapp"></i> Invia Auguri WhatsApp
+                </a>
+                <a href="mailto:${encodeURIComponent(card.email || "")}?subject=${mailSub}&body=${waMsg}" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5">
+                  <i class="fa-solid fa-envelope"></i> Invia Email
+                </a>
+                <button onclick="window.closeModal()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-3.5 py-2 rounded-xl">Chiudi</button>
+              ` : ""}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    window.openFidelityModal = (code) => {
+      const card = state.fidelity.find(f => f.code === code);
+      if (!card) return;
+      openModal(buildFidelityCardHTML(card, false));
+    };
+
+    window.printFidelityCard = (code) => {
+      const card = state.fidelity.find(f => f.code === code) || window.__publicFidelityCard;
+      if (!card) return;
+      const stage = document.getElementById("print-stage");
+      stage.innerHTML = `<div class="p-6">${buildFidelityCardHTML(card, true)}</div>`;
+      window.print();
+    };
+
+    /* =========================================================================
+       7. RICERCA GLOBALE CLIENTE, MENU HOVER & POP-UP FASCICOLO CRONOLOGIA
+       ========================================================================= */
+    function renderClientHover(name, phone = "") {
+      const safeName = esc(name || "Cliente");
+      const encName = encodeURIComponent(name || "");
+      const encPhone = encodeURIComponent(phone || "");
+      return `
+        <span class="client-hover-wrap">
+          <button type="button" onclick="window.openClientHistory(decodeURIComponent('${encName}'), decodeURIComponent('${encPhone}'))" class="font-bold text-blue-900 hover:text-blue-700 underline decoration-dotted underline-offset-2 text-left">
+            ${safeName}
+          </button>
+          <div class="client-hover-menu">
+            <div class="bg-white rounded-xl shadow-xl border border-slate-200 p-1.5 text-xs text-slate-800 flex flex-col gap-1">
+              <div class="px-2 py-1 text-[10px] font-bold uppercase text-slate-400 border-b">${safeName}</div>
+              <button type="button" onclick="window.openClientHistory(decodeURIComponent('${encName}'), decodeURIComponent('${encPhone}'))" class="text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 font-semibold flex items-center gap-2">
+                <i class="fa-solid fa-folder-open text-blue-700 w-4"></i> Cronologia & Fascicolo
+              </button>
+              <button type="button" onclick="window.filterByClient(decodeURIComponent('${encName}'))" class="text-left px-2.5 py-1.5 rounded-lg hover:bg-blue-50 font-semibold flex items-center gap-2">
+                <i class="fa-solid fa-filter text-amber-600 w-4"></i> Filtra schede cliente
+              </button>
+              <button type="button" onclick="window.newTicketForClient(decodeURIComponent('${encName}'), decodeURIComponent('${encPhone}'))" class="text-left px-2.5 py-1.5 rounded-lg hover:bg-emerald-50 font-semibold flex items-center gap-2">
+                <i class="fa-solid fa-plus-circle text-emerald-600 w-4"></i> Nuova scheda precompilata
+              </button>
+            </div>
+          </div>
+        </span>`;
+    }
+
+    window.filterByClient = (name) => {
+      state.role = "sede";
+      state.tab = "dashboard";
+      state.filters.q = name;
+      syncRoleButtons();
+      renderMain();
+      closeModal();
+    };
+
+    window.newTicketForClient = (name, phone) => {
+      const prev = state.tickets.find(t => (t.clientName || "").toLowerCase() === name.toLowerCase() || (phone && cleanPhone(t.phone) === cleanPhone(phone)));
+      state.role = "sede";
+      state.tab = "nuova";
+      state.editingTicketId = null;
+      syncRoleButtons();
+      renderMain();
+      closeModal();
+      setTimeout(() => {
+        const setVal = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+        setVal("f-clientName", prev?.clientName || name);
+        setVal("f-phone", prev?.phone || phone);
+        setVal("f-cf", prev?.cf);
+        setVal("f-email", prev?.email);
+        setVal("f-dob", prev?.dob);
+        setVal("f-title", prev?.title || "Sig.");
+        setVal("f-address", prev?.address);
+        setVal("f-cap", prev?.cap);
+        setVal("f-city", prev?.city);
+        window.updateLiveMap();
+      }, 40);
+    };
+
+    window.openClientHistory = (name, phone = "") => {
+      const key = (name || "").trim().toLowerCase();
+      const ph = cleanPhone(phone);
+      const tks = state.tickets.filter(t => (t.clientName || "").trim().toLowerCase() === key || (ph && cleanPhone(t.phone) === ph));
+      const vnd = state.vendite.filter(v => (v.clientName || "").trim().toLowerCase() === key || (ph && cleanPhone(v.phone) === ph));
+      const fid = state.fidelity.find(f => (f.name || "").trim().toLowerCase() === key || (ph && cleanPhone(f.phone) === ph));
+      const totSp = tks.reduce((s, t) => s + num(t.amount), 0);
+      const totAcc = tks.reduce((s, t) => s + num(t.deposit), 0) + vnd.reduce((s, v) => s + num(v.deposit), 0);
+
+      openModal(`
+        <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full overflow-hidden">
+          <div class="bg-blue-950 text-white px-5 py-4 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] text-yellow-400 font-bold uppercase">Fascicolo & Cronologia Cliente</div>
+              <h3 class="text-lg font-extrabold">${esc(name)} ${phone ? `<span class="text-sm font-normal text-blue-200">• ${esc(phone)}</span>` : ""}</h3>
+            </div>
+            <button onclick="window.closeModal()" class="text-blue-200 hover:text-white text-xl"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+              <div class="bg-slate-50 border rounded-xl p-2.5"><div class="text-[11px] text-slate-500">Interventi</div><div class="text-lg font-black text-blue-900">${tks.length}</div></div>
+              <div class="bg-slate-50 border rounded-xl p-2.5"><div class="text-[11px] text-slate-500">Tot. Interventi</div><div class="text-lg font-black text-emerald-700">${eur(totSp)}</div></div>
+              <div class="bg-slate-50 border rounded-xl p-2.5"><div class="text-[11px] text-slate-500">Tot. Acconti</div><div class="text-lg font-black text-amber-600">${eur(totAcc)}</div></div>
+              <div class="bg-slate-50 border rounded-xl p-2.5"><div class="text-[11px] text-slate-500">Fidelity -10%</div><div class="text-sm font-black text-blue-900 mt-0.5">${fid ? esc(fid.code) : "Non attiva"}</div></div>
+            </div>
+
+            <div class="flex flex-wrap gap-2">
+              <button onclick="window.newTicketForClient(decodeURIComponent('${encodeURIComponent(name)}'), decodeURIComponent('${encodeURIComponent(phone)}'))" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3 py-1.5 rounded-xl"><i class="fa-solid fa-plus mr-1"></i>Nuova Scheda Precompilata</button>
+              <button onclick="window.filterByClient(decodeURIComponent('${encodeURIComponent(name)}'))" class="bg-blue-900 hover:bg-blue-800 text-white text-xs font-bold px-3 py-1.5 rounded-xl"><i class="fa-solid fa-filter mr-1"></i>Filtra in Dashboard</button>
+              ${fid ? `<button onclick="window.openFidelityModal('${esc(fid.code)}')" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 text-xs font-bold px-3 py-1.5 rounded-xl"><i class="fa-solid fa-cake-candles mr-1"></i>Apri Cartolina Fidelity</button>` : ""}
+            </div>
+
+            <div>
+              <h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Interventi Registrati (${tks.length})</h4>
+              ${tks.length ? `<div class="space-y-2">${tks.map(t => `
+                <div class="border rounded-xl p-3 bg-slate-50 flex flex-wrap justify-between items-center gap-2 text-xs">
+                  <div>
+                    <div class="font-bold text-blue-950">${esc(t.code)} • ${esc(t.appliance)} ${esc(t.brand)} ${esc(t.model)}</div>
+                    <div class="text-slate-600">Data: ${esc(t.apptDate || t.createdAt?.slice(0,10))} • Tecnico: <strong>${esc(t.tech)}</strong> • Stato: <strong>${esc(t.status)}</strong></div>
+                    <div class="text-slate-700 mt-0.5">Difetto: ${esc(t.defect)} ${t.repairNotes ? `— <em>Esito: ${esc(t.repairNotes)}</em>` : ""}</div>
+                    <div class="text-slate-600 mt-0.5">Importo: <strong>${eur(t.amount)}</strong> | Acconto: <strong>${eur(t.deposit)}</strong> | ${esc(t.paymentMethod || "-")}</div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <button onclick="window.editTicket('${esc(t.id)}');window.closeModal()" class="bg-blue-800 text-white px-2.5 py-1.5 rounded-xl font-semibold">Scheda</button>
+                    <button onclick="window.openReceiptTab('${esc(t.id)}');window.closeModal()" class="bg-yellow-400 text-blue-950 px-2.5 py-1.5 rounded-xl font-semibold">Ricevuta</button>
+                  </div>
+                </div>`).join("")}</div>` : `<div class="text-xs text-slate-400 italic">Nessun intervento trovato.</div>`}
+            </div>
+
+            ${vnd.length ? `
+              <div>
+                <h4 class="text-xs font-bold uppercase text-slate-500 mb-2">Vendite Elettrodomestici in Sostituzione (${vnd.length})</h4>
+                <div class="space-y-1.5">${vnd.map(v => `
+                  <div class="border rounded-xl p-2.5 bg-amber-50/50 text-xs flex justify-between">
+                    <div><strong>${esc(v.product)}</strong> (${esc(v.date)}) — ${esc(v.notes || "")}</div>
+                    <div class="font-bold">Tot: ${eur(v.price)} | Acc: ${eur(v.deposit)}</div>
+                  </div>`).join("")}</div>
+              </div>` : ""}
+          </div>
+        </div>`);
+    };
+
+    window.openGlobalClientSearch = () => {
+      openModal(`
+        <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden">
+          <div class="bg-blue-950 text-white px-5 py-3.5 flex justify-between items-center">
+            <h3 class="font-extrabold text-sm flex items-center gap-2"><i class="fa-solid fa-magnifying-glass text-yellow-400"></i> Cerca Cliente Globale</h3>
+            <button onclick="window.closeModal()" class="text-blue-200 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-4 space-y-3">
+            <input id="global-client-q" type="text" oninput="window.renderGlobalClientResults(this.value)" placeholder="Digita cognome, nome o numero di telefono..." class="w-full border-2 border-blue-200 focus:border-blue-600 rounded-xl px-3.5 py-2.5 text-sm outline-none" autofocus />
+            <div id="global-client-results" class="max-h-80 overflow-y-auto space-y-1.5"></div>
+          </div>
+        </div>`);
+      window.renderGlobalClientResults("");
+    };
+
+    window.renderGlobalClientResults = (q) => {
+      const box = document.getElementById("global-client-results");
+      if (!box) return;
+      const map = new Map();
+      state.tickets.forEach(t => {
+        const k = (t.clientName || "").trim().toLowerCase();
+        if (!k) return;
+        if (!map.has(k)) map.set(k, { name: t.clientName, phone: t.phone, city: t.city, count: 0 });
+        map.get(k).count++;
+      });
+      state.fidelity.forEach(f => {
+        const k = (f.name || "").trim().toLowerCase();
+        if (k && !map.has(k)) map.set(k, { name: f.name, phone: f.phone, city: "", count: 0 });
+      });
+      const ql = (q || "").trim().toLowerCase();
+      const list = [...map.values()].filter(c => !ql || c.name.toLowerCase().includes(ql) || (c.phone || "").toLowerCase().includes(ql));
+      box.innerHTML = list.length ? list.slice(0, 30).map(c => `
+        <button onclick="window.openClientHistory(decodeURIComponent('${encodeURIComponent(c.name)}'), decodeURIComponent('${encodeURIComponent(c.phone || "")}'))" class="w-full text-left p-2.5 rounded-xl border hover:bg-blue-50 flex justify-between items-center text-xs">
+          <div>
+            <div class="font-bold text-blue-950">${esc(c.name)}</div>
+            <div class="text-slate-500">${esc(c.phone || "Nessun telefono")} ${c.city ? "• " + esc(c.city) : ""}</div>
+          </div>
+          <span class="bg-blue-100 text-blue-900 font-bold px-2 py-0.5 rounded-full">${c.count} schede</span>
+        </button>`).join("") : `<div class="text-center text-xs text-slate-400 py-6">Nessun cliente trovato.</div>`;
+    };
+
+    /* =========================================================================
+       8. MODALI SYNC TECNICI & BACKUP JSON
+       ========================================================================= */
+    function openModal(html) {
+      const r = document.getElementById("modal-root");
+      r.innerHTML = html;
+      r.classList.remove("hidden");
+    }
+    window.closeModal = () => {
+      const r = document.getElementById("modal-root");
+      r.classList.add("hidden");
+      r.innerHTML = "";
+    };
+
+    function getTechLink(tech) {
+      const base = (state.netlifyUrl || "https://gilded-genie-c9357b.netlify.app").replace(/\/$/, "");
+      let url = `${base}/?role=tecnico&tech=${encodeURIComponent(tech)}`;
+      const customFb = localStorage.getItem("rok_fb_config");
+      if (customFb) {
+        try { url += "&fb=" + encodeURIComponent(btoa(customFb)); } catch {}
+      }
+      return url;
+    }
+
+    window.openSyncModal = () => {
+      const customFb = localStorage.getItem("rok_fb_config") || "";
+      openModal(`
+        <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden">
+          <div class="bg-blue-950 text-white px-5 py-3.5 flex justify-between items-center">
+            <h3 class="font-extrabold text-sm flex items-center gap-2"><i class="fa-solid fa-mobile-screen-button text-yellow-400"></i> Sync Tecnici & Cloud Firestore</h3>
+            <button onclick="window.closeModal()" class="text-blue-200 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-5 space-y-4 max-h-[82vh] overflow-y-auto text-xs">
+            <div>
+              <label class="font-bold text-slate-700 block mb-1">URL Pubblico Netlify</label>
+              <div class="flex gap-2">
+                <input id="sync-netlify-url" value="${esc(state.netlifyUrl)}" class="flex-1 border rounded-xl px-3 py-2 font-mono text-xs" />
+                <button onclick="window.saveNetlifyUrl()" class="bg-blue-900 text-white font-bold px-3.5 py-2 rounded-xl">Salva URL</button>
+              </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-3">
+              ${TECHS.map(t => {
+                const l = getTechLink(t);
+                const wa = `https://wa.me/?text=${encodeURIComponent(`📱 App Tecnico ${COMPANY.name} (${t})\nApri questo link sul cellulare e aggiungilo alla schermata Home:\n${l}`)}`;
+                return `
+                  <div class="border-2 border-blue-100 rounded-2xl p-3 bg-blue-50/40 space-y-2">
+                    <div class="font-extrabold text-blue-950 text-sm flex items-center gap-1.5"><i class="fa-solid fa-user-gear text-blue-700"></i> ${t}</div>
+                    <input id="tech-link-${t}" readonly value="${esc(l)}" class="w-full bg-white border rounded-lg px-2 py-1.5 font-mono text-[11px] text-slate-600" />
+                    <div class="flex gap-1.5">
+                      <button onclick="window.copyTechLink('${t}')" class="flex-1 bg-blue-900 text-white font-bold py-1.5 rounded-xl"><i class="fa-solid fa-copy mr-1"></i>Copia</button>
+                      <a href="${wa}" target="_blank" class="flex-1 bg-emerald-600 text-white font-bold py-1.5 rounded-xl text-center"><i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp</a>
+                    </div>
+                  </div>`;
+              }).join("")}
+            </div>
+
+            <div class="border rounded-2xl p-3 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div class="font-bold text-slate-800">Verifica Connessione Firestore</div>
+                <div id="sync-test-result" class="text-[11px] text-slate-500">Esegue scrittura + lettura su <code>riparazioniok_meta/ping_test</code></div>
+              </div>
+              <button onclick="window.testFirestoreNow()" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-extrabold px-3.5 py-2 rounded-xl shadow">
+                <i class="fa-solid fa-bolt mr-1"></i>Testa Connessione Ora
+              </button>
+            </div>
+
+            <details class="border rounded-2xl p-3">
+              <summary class="font-bold cursor-pointer text-slate-700">Configurazione Avanzata: firebaseConfig JSON personalizzata (Opzionale)</summary>
+              <div class="mt-2 space-y-2">
+                <textarea id="sync-fb-json" rows="4" placeholder='{"apiKey":"...","authDomain":"...","projectId":"..."}' class="w-full border rounded-xl p-2 font-mono text-[11px]">${esc(customFb)}</textarea>
+                <div class="flex gap-2">
+                  <button onclick="window.saveCustomFbConfig()" class="bg-blue-900 text-white font-bold px-3 py-1.5 rounded-xl">Applica Configurazione</button>
+                  <button onclick="window.resetCustomFbConfig()" class="bg-slate-200 text-slate-700 font-bold px-3 py-1.5 rounded-xl">Ripristina Default</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>`);
+    };
+
+    window.copyTechLink = (tech) => {
+      const inp = document.getElementById(`tech-link-${tech}`);
+      copyTextSafe(inp ? inp.value : getTechLink(tech), `Link ${tech} copiato!`);
+    };
+
+    window.saveNetlifyUrl = () => {
+      const v = document.getElementById("sync-netlify-url").value.trim();
+      if (!v) return;
+      state.netlifyUrl = v;
+      localStorage.setItem("rok_netlify_url", v);
+      toast("URL Netlify aggiornato!");
+      window.openSyncModal();
+    };
+
+    window.testFirestoreNow = async () => {
+      const out = document.getElementById("sync-test-result");
+      out.innerHTML = `<span class="text-amber-600 font-bold">Verifica in corso...</span>`;
+      try {
+        const ref = state.db.collection("riparazioniok_meta").doc("ping_test");
+        const ts = new Date().toISOString();
+        await ref.set({ ping: ts });
+        const snap = await ref.get();
+        if (snap.exists && snap.data().ping === ts) {
+          out.innerHTML = `<span class="text-emerald-700 font-bold"><i class="fa-solid fa-circle-check mr-1"></i>Connessione Cloud OK! Lettura e scrittura verificate (${ts.slice(11,19)}).</span>`;
+          setCloudUI("live");
+        } else {
+          out.innerHTML = `<span class="text-red-600 font-bold">Lettura non corrispondente.</span>`;
+        }
+      } catch (e) {
+        out.innerHTML = `<span class="text-red-600 font-bold"><i class="fa-solid fa-circle-xmark mr-1"></i>Errore: ${esc(e.message)}</span>`;
+        setCloudUI("error", "Errore Test");
+      }
+    };
+
+    window.saveCustomFbConfig = () => {
+      const raw = document.getElementById("sync-fb-json").value.trim();
+      try {
+        JSON.parse(raw);
+        localStorage.setItem("rok_fb_config", raw);
+        toast("Configurazione salvata! Ricarico l'app...");
+        setTimeout(() => location.reload(), 600);
+      } catch { toast("JSON non valido!", "err"); }
+    };
+    window.resetCustomFbConfig = () => {
+      localStorage.removeItem("rok_fb_config");
+      toast("Configurazione predefinita ripristinata!");
+      setTimeout(() => location.reload(), 600);
+    };
+
+    window.openBackupModal = () => {
+      openModal(`
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+          <div class="bg-blue-950 text-white px-5 py-3.5 flex justify-between items-center">
+            <h3 class="font-extrabold text-sm"><i class="fa-solid fa-database text-yellow-400 mr-2"></i>Backup Completo (.json)</h3>
+            <button onclick="window.closeModal()" class="text-blue-200 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-5 space-y-4 text-xs">
+            <p class="text-slate-600">Esporta tutte le schede, diagnosi, ricambi, vendite e Fidelity Card in un unico file JSON, oppure ripristina un backup precedente.</p>
+            <button onclick="window.exportBackupJSON()" class="w-full bg-blue-900 hover:bg-blue-800 text-white font-bold py-2.5 rounded-xl flex items-center justify-center gap-2">
+              <i class="fa-solid fa-download"></i> Scarica Backup Completo (.json)
+            </button>
+            <div class="border-t pt-3">
+              <label class="font-bold text-slate-700 block mb-1.5">Importa Backup (.json)</label>
+              <input type="file" accept=".json" onchange="window.importBackupJSON(event)" class="w-full border rounded-xl p-2 bg-slate-50" />
+            </div>
+          </div>
+        </div>`);
+    };
+
+    window.exportBackupJSON = () => {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        tickets: state.tickets,
+        diagnosi: state.diagnosi,
+        ricambi: state.ricambi,
+        vendite: state.vendite,
+        fidelity: state.fidelity
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `RiparazioniOK_Backup_${todayISO()}.json`;
+      a.click();
+      toast("Backup JSON scaricato!");
+    };
+
+    window.importBackupJSON = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          const d = JSON.parse(r.result);
+          if (Array.isArray(d.tickets)) {
+            for (const t of d.tickets) await syncTicketCloud(t);
+          }
+          if (Array.isArray(d.diagnosi)) state.diagnosi = d.diagnosi;
+          if (Array.isArray(d.ricambi)) state.ricambi = d.ricambi;
+          if (Array.isArray(d.vendite)) state.vendite = d.vendite;
+          if (Array.isArray(d.fidelity)) state.fidelity = d.fidelity;
+          await syncMetaCloud();
+          renderMain();
+          closeModal();
+          toast("Backup importato e sincronizzato!");
+        } catch { toast("File JSON non valido", "err"); }
+      };
+      r.readAsText(f);
+    };
+
+    /* =========================================================================
+       9. NAVIGAZIONE RUOLI & DASHBOARD SEDE PROFESSIONALE
+       ========================================================================= */
+    function syncRoleButtons() {
+      const bS = document.getElementById("btn-role-sede");
+      const bT = document.getElementById("btn-role-tecnico");
+      const nav = document.getElementById("sede-nav");
+      const isSede = state.role === "sede";
+      bS.className = `px-2.5 py-1 rounded-lg transition ${isSede ? "bg-yellow-400 text-blue-950" : "text-blue-200 hover:text-white"}`;
+      bT.className = `px-2.5 py-1 rounded-lg transition ${!isSede ? "bg-yellow-400 text-blue-950" : "text-blue-200 hover:text-white"}`;
+      nav.classList.toggle("hidden", !isSede);
+      document.getElementById("btn-sync-modal").classList.toggle("hidden", !isSede);
+      document.getElementById("btn-backup-modal").classList.toggle("hidden", !isSede);
+      document.querySelectorAll(".nav-tab").forEach(btn => {
+        const active = btn.dataset.tab === state.tab;
+        btn.className = `nav-tab px-3 py-1.5 rounded-xl flex items-center gap-1.5 transition ${active ? "bg-yellow-400 text-blue-950 font-extrabold shadow" : "text-blue-100 hover:bg-blue-800"}`;
+      });
+      renderNavSuspendedDropdown();
+    }
+
+    function renderNavSuspendedDropdown() {
+      const wrap = document.getElementById("nav-suspended-wrap");
+      if (!wrap) return;
+      const suspendedList = state.tickets.filter(t => t.status === "Sospeso - In attesa ricambi");
+      const count = suspendedList.length;
+      const isOpen = Boolean(state.navSuspendedOpen);
+      wrap.innerHTML = `
+        <button type="button" onclick="window.toggleNavSuspendedDropdown(event)" class="px-3 py-1.5 rounded-xl flex items-center gap-1.5 font-extrabold transition ${count > 0 ? "bg-orange-500 hover:bg-orange-400 text-white shadow" : "bg-blue-800 hover:bg-blue-700 text-blue-100"}">
+          <i class="fa-solid fa-box-open text-yellow-200"></i>
+          <span>Sospesi / Ricambi (${count})</span>
+          <i class="fa-solid fa-chevron-${isOpen ? "up" : "down"} text-[10px]"></i>
+        </button>
+        ${isOpen ? `
+          <div class="fixed sm:absolute right-2 sm:right-0 top-24 sm:top-full mt-1.5 w-[94vw] sm:w-[440px] max-h-[75vh] overflow-y-auto bg-white text-slate-900 rounded-2xl shadow-2xl border-2 border-orange-500 z-[65] p-3 space-y-2.5 whitespace-normal">
+            <div class="flex items-center justify-between border-b pb-1.5 px-1">
+              <span class="text-xs font-black uppercase text-orange-700"><i class="fa-solid fa-pause-circle mr-1"></i>Sospesi Ricambi & Preventivi (${count})</span>
+              <button type="button" onclick="window.filterAllSuspendedFromNav()" class="text-[11px] bg-orange-100 hover:bg-orange-200 text-orange-900 font-bold px-2.5 py-1 rounded-lg">Filtra tutte</button>
+            </div>
+            ${count ? suspendedList.map(t => {
+              const fullAddr = [t.address, t.cap, t.city].filter(Boolean).join(", ");
+              return `
+              <div onclick="window.openSuspendedTicketFromNav('${esc(t.id)}')" class="cursor-pointer p-3 rounded-xl border border-orange-200 bg-orange-50/70 hover:bg-orange-100/80 transition space-y-1.5 text-xs">
+                <div class="flex justify-between items-center font-bold">
+                  <span class="text-blue-950 text-sm">${esc(t.code)} • ${esc(t.clientName)}</span>
+                  <span class="text-[10px] bg-blue-900 text-white px-2 py-0.5 rounded-md">${esc(t.tech)}</span>
+                </div>
+                <div class="text-slate-600"><i class="fa-solid fa-location-dot text-red-500 mr-1"></i><strong>Indirizzo:</strong> ${esc(fullAddr || "-")}</div>
+                <div class="text-slate-800"><i class="fa-solid fa-plug text-blue-700 mr-1"></i><strong>Prodotto:</strong> ${esc(t.appliance)} ${esc(t.brand)} ${esc(t.model)}</div>
+                <div class="bg-white/90 p-2 rounded-lg border border-orange-200 space-y-1">
+                  <div class="text-orange-950"><i class="fa-solid fa-box-open mr-1 text-orange-600"></i><strong>Ricambio ordinato:</strong> ${esc(t.pendingPart || t.repairNotes || "Da specificare")}</div>
+                  <div class="text-slate-700"><i class="fa-solid fa-truck mr-1 text-slate-500"></i><strong>Fornitore:</strong> ${esc(t.partSupplier || "Non indicato")}</div>
+                  <div class="flex flex-wrap justify-between gap-2 pt-1 border-t border-orange-100 font-bold">
+                    <span class="text-blue-950">Costo Preventivo: <strong class="text-emerald-700">${eur(t.amount)}</strong></span>
+                    <span class="text-amber-800">Acconto: <strong>${eur(t.deposit)}</strong></span>
+                  </div>
+                </div>
+              </div>`;
+            }).join("") : `<div class="text-center text-xs text-slate-400 py-5">Nessuna riparazione sospesa in attesa ricambi.</div>`}
+          </div>
+        ` : ""}
+      `;
+    }
+
+    window.toggleNavSuspendedDropdown = (e) => {
+      if (e) e.stopPropagation();
+      state.navSuspendedOpen = !state.navSuspendedOpen;
+      renderNavSuspendedDropdown();
+    };
+
+    window.filterAllSuspendedFromNav = () => {
+      state.navSuspendedOpen = false;
+      state.role = "sede";
+      state.tab = "dashboard";
+      state.filters.quick = "suspended";
+      syncRoleButtons();
+      renderMain();
+    };
+
+    window.openSuspendedTicketFromNav = (id) => {
+      state.navSuspendedOpen = false;
+      window.editTicket(id);
+    };
+
+    document.addEventListener("click", (e) => {
+      if (state.navSuspendedOpen && !e.target.closest("#nav-suspended-wrap")) {
+        state.navSuspendedOpen = false;
+        renderNavSuspendedDropdown();
+      }
+    });
+
+    function renderDashboard() {
+      const bdaysToday = state.fidelity.filter(f => getFidelityDates(f.dob).isToday);
+      const sedeNotices = state.tickets.filter(t => t.techNoticeForSede);
+      const tot = state.tickets.length;
+      const inCorso = state.tickets.filter(t => !isClosedStatus(t.status)).length;
+      const sospesiCount = state.tickets.filter(t => t.status === "Sospeso - In attesa ricambi").length;
+      const todayCount = state.tickets.filter(t => t.apptDate === todayISO() && !isClosedStatus(t.status)).length;
+      const comp = state.tickets.filter(t => isClosedStatus(t.status)).length;
+      const hasTests = state.tickets.some(t => t.isTest || (t.code || "").startsWith("TEST-"));
+      const monthlyRevenue = computePeriodStats("Mensile").incassiInterventi;
+
+      const q = (state.filters.q || "").trim().toLowerCase();
+      const filtered = state.tickets.filter(t => {
+        if (state.filters.tech && t.tech !== state.filters.tech) return false;
+        if (state.filters.status && t.status !== state.filters.status) return false;
+        if (state.filters.quick === "open" && isClosedStatus(t.status)) return false;
+        if (state.filters.quick === "suspended" && t.status !== "Sospeso - In attesa ricambi") return false;
+        if (state.filters.quick === "today" && (t.apptDate !== todayISO() || isClosedStatus(t.status))) return false;
+        if (state.filters.quick === "closed" && !isClosedStatus(t.status)) return false;
+        if (q) {
+          const hay = [t.code, t.clientName, t.phone, t.address, t.cap, t.city, t.brand, t.model, t.appliance, t.defect].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const statusBadge = (s) => {
+        const m = {
+          "Nuova": "bg-sky-100 text-sky-800",
+          "Assegnata al Tecnico": "bg-indigo-100 text-indigo-800",
+          "In lavorazione": "bg-amber-100 text-amber-900",
+          "Sospeso - In attesa ricambi": "bg-orange-100 text-orange-800",
+          "Completata": "bg-emerald-100 text-emerald-800",
+          "Preventivo non accettato": "bg-rose-100 text-rose-800",
+          "Non riparabile": "bg-red-100 text-red-800"
+        };
+        return `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${m[s] || "bg-slate-100 text-slate-700"}">${esc(s)}</span>`;
+      };
+
+      const techWorkload = TECHS.map(name => {
+        const openCount = state.tickets.filter(t => t.tech === name && !isClosedStatus(t.status)).length;
+        const todayC = state.tickets.filter(t => t.tech === name && t.apptDate === todayISO() && !isClosedStatus(t.status)).length;
+        return { name, openCount, todayCount: todayC };
+      });
+
+      return `
+        <div class="space-y-4">
+          <!-- AVVISI DAL CELLULARE TECNICI (PRESA IN CARICO, SOSPESI RICAMBI, CHIUSURE) -->
+          ${sedeNotices.length ? `
+            <div class="space-y-2">
+              ${sedeNotices.map(n => `
+                <div class="${n.status === "Sospeso - In attesa ricambi" ? "bg-orange-600" : n.status === "In lavorazione" ? "bg-indigo-700" : "bg-rose-600"} text-white rounded-2xl p-3.5 shadow-lg border-2 border-yellow-300 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div class="flex items-center gap-2.5">
+                    <i class="fa-solid fa-bullhorn text-yellow-300 text-lg"></i>
+                    <div>
+                      <div class="font-black uppercase text-yellow-300">Aggiornamento dal Tecnico ${esc(n.tech)} — ${esc(n.status)}</div>
+                      <div>Scheda <strong>${esc(n.code)}</strong> • Cliente: <strong>${esc(n.clientName)}</strong> • ${esc(n.techNoticeText || n.repairNotes || n.status)} ${num(n.amount) > 0 ? `• Importo: <strong>${eur(n.amount)}</strong>` : ""}</div>
+                    </div>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <button onclick="window.editTicket('${esc(n.id)}')" class="bg-white text-blue-950 font-extrabold px-3 py-1.5 rounded-xl">Apri Scheda</button>
+                    <button onclick="window.openReceiptTab('${esc(n.id)}')" class="bg-yellow-400 text-blue-950 font-extrabold px-3 py-1.5 rounded-xl">Ricevuta</button>
+                    <button onclick="window.acknowledgeSedeNotice('${esc(n.id)}')" class="bg-blue-950 text-white font-bold px-3 py-1.5 rounded-xl">Ho preso visione</button>
+                  </div>
+                </div>`).join("")}
+            </div>` : ""}
+
+          <!-- BANNER COMPLEANNI FIDELITY DI OGGI -->
+          ${bdaysToday.length ? `
+            <div class="bg-gradient-to-r from-yellow-400 via-amber-300 to-yellow-400 text-blue-950 rounded-2xl p-3.5 shadow flex flex-wrap items-center justify-between gap-2 border-2 border-blue-900">
+              <div class="flex items-center gap-2.5 text-xs sm:text-sm font-extrabold">
+                <span class="text-2xl">🎂</span>
+                <span>Oggi è il compleanno di: ${bdaysToday.map(b => `${esc(b.title)} ${esc(b.name)}`).join(", ")}!</span>
+              </div>
+              <div class="flex gap-1.5">
+                ${bdaysToday.map(b => `<button onclick="window.openFidelityModal('${esc(b.code)}')" class="bg-blue-950 text-yellow-400 text-xs font-bold px-3 py-1.5 rounded-xl">Cartolina ${esc(b.name.split(" ")[0])}</button>`).join("")}
+              </div>
+            </div>` : ""}
+
+          <!-- KPI OPERATIVI & FINANZIARI -->
+          <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+            <div onclick="state.filters.quick='all';renderMain()" class="cursor-pointer bg-white hover:border-blue-400 rounded-2xl p-4 shadow-sm border border-slate-200 transition">
+              <div class="flex justify-between items-center text-xs text-slate-500 font-semibold"><span>Schede Totali</span><i class="fa-solid fa-folder-tree text-blue-700"></i></div>
+              <div class="text-2xl font-black text-blue-950 mt-1">${tot}</div>
+            </div>
+            <div onclick="state.filters.quick='open';renderMain()" class="cursor-pointer bg-white hover:border-amber-400 rounded-2xl p-4 shadow-sm border border-slate-200 transition">
+              <div class="flex justify-between items-center text-xs text-slate-500 font-semibold"><span>Assegnate / In Corso</span><i class="fa-solid fa-screwdriver-wrench text-amber-500"></i></div>
+              <div class="text-2xl font-black text-amber-600 mt-1">${inCorso}</div>
+            </div>
+            <div onclick="state.filters.quick='today';renderMain()" class="cursor-pointer bg-white hover:border-indigo-400 rounded-2xl p-4 shadow-sm border border-slate-200 transition">
+              <div class="flex justify-between items-center text-xs text-slate-500 font-semibold"><span>Appuntamenti Oggi</span><i class="fa-solid fa-calendar-day text-indigo-600"></i></div>
+              <div class="text-2xl font-black text-indigo-700 mt-1">${todayCount}</div>
+            </div>
+            <div onclick="state.filters.quick='closed';renderMain()" class="cursor-pointer bg-white hover:border-emerald-400 rounded-2xl p-4 shadow-sm border border-slate-200 transition">
+              <div class="flex justify-between items-center text-xs text-slate-500 font-semibold"><span>Chiuse / Completate</span><i class="fa-solid fa-circle-check text-emerald-600"></i></div>
+              <div class="text-2xl font-black text-emerald-600 mt-1">${comp}</div>
+            </div>
+            <div class="col-span-2 lg:col-span-1 bg-blue-950 text-white rounded-2xl p-3.5 shadow-sm flex flex-col justify-between gap-2 border border-blue-800">
+              <div class="flex justify-between items-center">
+                <span class="text-[11px] text-yellow-400 font-bold uppercase">Incasso Mese</span>
+                <span class="text-sm font-black text-white">${eur(monthlyRevenue)}</span>
+              </div>
+              <div class="flex gap-1.5">
+                <button onclick="window.runDiagnosticTestTicket()" class="flex-1 bg-yellow-400 hover:bg-yellow-300 text-blue-950 font-extrabold text-[11px] py-1.5 px-2 rounded-xl">Test Invio → Battista</button>
+                ${hasTests ? `<button onclick="window.deleteTestTickets()" title="Elimina schede test" class="bg-red-600 hover:bg-red-500 text-white text-xs font-bold px-2.5 py-1.5 rounded-xl"><i class="fa-solid fa-trash"></i></button>` : ""}
+              </div>
+            </div>
+          </div>
+
+          <!-- PANORAMICA SQUADRA TECNICI (BATTISTA & ALESSANDRO) -->
+          <div class="grid sm:grid-cols-2 gap-3">
+            ${techWorkload.map(tw => `
+              <div class="bg-white rounded-2xl px-4 py-3 shadow-sm border border-slate-200 flex items-center justify-between gap-2">
+                <div class="flex items-center gap-3">
+                  <div class="w-10 h-10 rounded-xl bg-blue-950 text-yellow-400 font-black flex items-center justify-center text-sm">${tw.name[0]}</div>
+                  <div>
+                    <div class="font-extrabold text-sm text-blue-950">${tw.name}</div>
+                    <div class="text-xs text-slate-500">Oggi: <strong>${tw.todayCount}</strong> app. • Aperte totali: <strong>${tw.openCount}</strong></div>
+                  </div>
+                </div>
+                <button onclick="state.filters.tech = state.filters.tech==='${tw.name}' ? '' : '${tw.name}'; renderMain()" class="text-xs font-bold px-3 py-1.5 rounded-xl border ${state.filters.tech===tw.name ? 'bg-blue-900 text-white border-blue-900' : 'bg-slate-50 text-blue-900 border-slate-200 hover:bg-blue-50'}">
+                  ${state.filters.tech===tw.name ? "Filtro Attivo" : "Vedi Schede"}
+                </button>
+              </div>`).join("")}
+          </div>
+
+          <!-- BARRA RICERCA GLOBALE & FILTRI -->
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200 space-y-2.5">
+            <div class="flex flex-wrap gap-2 items-center">
+              <div class="relative flex-1 min-w-[210px]">
+                <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-xs"></i>
+                <input value="${esc(state.filters.q)}" oninput="state.filters.q=this.value;renderMain()" placeholder="Cerca cliente, tel, indirizzo, CAP, marca, codice scheda..." class="w-full pl-8 pr-3 py-2 text-xs border rounded-xl outline-none focus:border-blue-600" />
+              </div>
+              <select onchange="state.filters.tech=this.value;renderMain()" class="border rounded-xl px-3 py-2 text-xs font-semibold">
+                <option value="">Tutti i Tecnici</option>
+                ${[...TECHS, "Da assegnare"].map(t => `<option value="${t}" ${state.filters.tech===t?"selected":""}>${t}</option>`).join("")}
+              </select>
+              <select onchange="state.filters.status=this.value;renderMain()" class="border rounded-xl px-3 py-2 text-xs font-semibold">
+                <option value="">Tutti gli Stati</option>
+                ${STATUSES.map(s => `<option value="${s}" ${state.filters.status===s?"selected":""}>${s}</option>`).join("")}
+              </select>
+              ${(state.filters.q || state.filters.tech || state.filters.status || state.filters.quick !== "all") ? `<button onclick="state.filters={q:'',tech:'',status:'',quick:'all'};renderMain()" class="text-xs text-red-600 font-bold px-2">Reset</button>` : ""}
+              <button onclick="state.editingTicketId=null;window.setTab('nuova')" class="bg-blue-900 hover:bg-blue-800 text-white text-xs font-extrabold px-4 py-2 rounded-xl flex items-center gap-1.5 ml-auto shadow">
+                <i class="fa-solid fa-plus text-yellow-400"></i> Nuova Scheda Intervento
+              </button>
+            </div>
+            <div class="flex flex-wrap gap-1.5 text-[11px] font-bold">
+              ${[["all","Tutte ("+tot+")"],["open","In Corso ("+inCorso+")"],["suspended","Sospesi Ricambi ("+sospesiCount+")"],["today","Oggi ("+todayCount+")"],["closed","Chiuse ("+comp+")"]].map(([k, lbl]) => {
+                const btnCls = state.filters.quick === k
+                  ? "bg-blue-950 text-yellow-400"
+                  : (k === "suspended" && sospesiCount > 0 ? "bg-orange-100 text-orange-800 hover:bg-orange-200" : "bg-slate-100 text-slate-600 hover:bg-slate-200");
+                return `<button onclick="state.filters.quick='${k}';renderMain()" class="px-2.5 py-1 rounded-lg transition ${btnCls}">${lbl}</button>`;
+              }).join("")}
+            </div>
+          </div>
+
+          <!-- GRIGLIA CARD INTERVENTI -->
+          <div class="grid md:grid-cols-2 gap-3">
+            ${filtered.length ? filtered.map(t => `
+              <div class="bg-white rounded-2xl p-4 shadow-sm border ${t.isTest ? "border-amber-400 bg-amber-50/30" : t.status === "Sospeso - In attesa ricambi" ? "border-orange-300" : "border-slate-200"} flex flex-col justify-between gap-3 hover:shadow-md transition">
+                <div class="space-y-1.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-1">
+                      <span class="text-[11px] font-mono font-extrabold text-slate-500 mr-1">${esc(t.code)}</span>
+                      ${statusBadge(t.status)}
+                      ${t.priority === "Urgente" ? `<span class="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">URGENTE</span>` : ""}
+                      ${t.startedAt ? `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">Presa in carico ${esc(t.startedAt)}</span>` : ""}
+                    </div>
+                    <span class="text-xs font-bold text-blue-900 bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-lg shrink-0"><i class="fa-solid fa-wrench mr-1"></i>${esc(t.tech)}</span>
+                  </div>
+                  <div class="text-base">${renderClientHover(t.clientName, t.phone)} <a href="tel:${cleanPhone(t.phone)}" class="text-xs text-slate-500 hover:text-blue-700 font-semibold ml-1">${esc(t.phone)}</a></div>
+                  <div class="text-xs text-slate-600"><i class="fa-solid fa-location-dot text-red-500 mr-1"></i>${esc([t.address, t.cap, t.city].filter(Boolean).join(", "))}</div>
+                  <div class="text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                    <div class="font-bold text-slate-800">${esc(t.appliance)} ${esc(t.brand)} ${esc(t.model)}</div>
+                    <div class="text-slate-600 mt-0.5">${esc(t.defect)}</div>
+                    ${(t.pendingPart || t.partSupplier) ? `<div class="text-orange-900 font-bold mt-1 pt-1 border-t border-orange-200"><i class="fa-solid fa-box-open mr-1 text-orange-600"></i>Ricambio: ${esc(t.pendingPart || "-")} ${t.partSupplier ? `• Fornitore: <span class="underline">${esc(t.partSupplier)}</span>` : ""}</div>` : ""}
+                    ${t.repairNotes ? `<div class="text-blue-900 font-medium mt-1 pt-1 border-t border-slate-200/70">Esito: ${esc(t.repairNotes)}</div>` : ""}
+                  </div>
+                  <div class="flex flex-wrap justify-between text-[11px] text-slate-500 pt-1">
+                    <span><i class="fa-regular fa-calendar mr-1"></i>${esc(t.apptDate || "-")} ${esc(t.apptSlot || "")}</span>
+                    <span class="font-bold text-slate-800">Tot: ${eur(t.amount)} ${num(t.deposit) > 0 ? `(Acc: ${eur(t.deposit)})` : ""}</span>
+                  </div>
+                </div>
+                <div class="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 text-xs font-bold">
+                  <button onclick="window.editTicket('${esc(t.id)}')" class="bg-blue-900 hover:bg-blue-800 text-white px-2.5 py-1.5 rounded-xl"><i class="fa-solid fa-pen mr-1"></i>Modifica</button>
+                  <button onclick="window.openReceiptTab('${esc(t.id)}')" class="bg-yellow-400 hover:bg-yellow-300 text-blue-950 px-2.5 py-1.5 rounded-xl"><i class="fa-solid fa-receipt mr-1"></i>Ricevuta</button>
+                  <button onclick="window.notifyTechWhatsApp('${esc(t.id)}')" class="bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1.5 rounded-xl"><i class="fa-brands fa-whatsapp mr-1"></i>Tecnico</button>
+                  <a href="${mapsUrl(t)}" target="_blank" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded-xl"><i class="fa-solid fa-map-location-dot mr-1"></i>Maps</a>
+                  <button onclick="window.confirmDeleteTicket('${esc(t.id)}')" class="ml-auto text-red-600 hover:bg-red-50 px-2 py-1.5 rounded-xl"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </div>`).join("") : `<div class="col-span-full bg-white rounded-2xl p-10 text-center text-slate-400 text-sm">Nessuna scheda trovata con i filtri attuali.</div>`}
+          </div>
+        </div>`;
+    }
+
+    window.editTicket = (id) => {
+      state.role = "sede";
+      state.editingTicketId = id;
+      state.tab = "nuova";
+      syncRoleButtons();
+      renderMain();
+    };
+
+    window.openReceiptTab = (id) => {
+      state.selectedReceiptId = id;
+      state.role = "sede";
+      state.tab = "ricevute";
+      syncRoleButtons();
+      renderMain();
+    };
+
+    window.confirmDeleteTicket = (id) => {
+      openModal(`
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 space-y-4 text-xs">
+          <div class="font-extrabold text-base text-slate-900">Eliminare questa scheda?</div>
+          <p class="text-slate-600">L'operazione rimuoverà definitivamente la scheda sia dal PC Sede che dal Cloud dei tecnici.</p>
+          <div class="flex justify-end gap-2">
+            <button onclick="window.closeModal()" class="bg-slate-200 text-slate-800 font-bold px-4 py-2 rounded-xl">Annulla</button>
+            <button onclick="window.executeDeleteTicket('${esc(id)}')" class="bg-red-600 text-white font-bold px-4 py-2 rounded-xl">Elimina</button>
+          </div>
+        </div>`);
+    };
+
+    window.executeDeleteTicket = async (id) => {
+      closeModal();
+      await deleteTicketCloud(id);
+      toast("Scheda eliminata.");
+      renderMain();
+    };
+
+    window.notifyTechWhatsApp = (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      const techLink = getTechLink(t.tech === "Da assegnare" ? "Battista" : t.tech) + `&ticket=${encodeURIComponent(t.id)}`;
+      const msg = `🔧 *NUOVO INTERVENTO ${COMPANY.name}*\nScheda: ${t.code}\nTecnico: ${t.tech}\n📅 Appuntamento: ${t.apptDate || "-"} ${t.apptSlot || ""}\n\n👤 Cliente: ${t.clientName}\n📞 Tel: ${t.phone}\n📍 Indirizzo: ${[t.address, t.cap, t.city].filter(Boolean).join(", ")}\n🗺️ Maps: ${mapsUrl(t)}\n\n🧺 Apparecchio: ${t.appliance} ${t.brand} ${t.model}\n⚠️ Difetto: ${t.defect}\n📝 Note: ${t.repairNotes || "-"}\n\n📲 Apri scheda nell'App: ${techLink}`;
+      window.open("https://wa.me/?text=" + encodeURIComponent(msg), "_blank");
+    };
+
+    /* =========================================================================
+       10. SEZIONE 2: NUOVA / MODIFICA SCHEDA + MAPPA GOOGLE LIVE + DIAGNOSI LOCALE
+       ========================================================================= */
+    function renderTicketForm() {
+      const t = state.tickets.find(x => x.id === state.editingTicketId) || {
+        title: "Sig.", tech: "Battista", status: "Assegnata al Tecnico",
+        apptDate: todayISO(), apptSlot: "09:00 - 11:00", priority: "Normale",
+        appliance: "Lavatrice", paymentMethod: "Pagamento Contanti", amount: "", deposit: "", partCost: ""
+      };
+      const isEdit = Boolean(state.editingTicketId && t.id);
+
+      // Elenco clienti unici per compilazione rapida
+      const uniqueClients = [];
+      const seenNames = new Set();
+      state.tickets.forEach(tk => {
+        const k = (tk.clientName || "").trim().toLowerCase();
+        if (k && !seenNames.has(k)) {
+          seenNames.add(k);
+          uniqueClients.push(tk);
+        }
+      });
+
+      return `
+        <form onsubmit="window.saveTicketForm(event, false)" class="space-y-4">
+          <div class="bg-blue-950 text-white rounded-2xl p-4 flex flex-wrap justify-between items-center gap-2">
+            <div>
+              <div class="text-xs text-yellow-400 font-bold uppercase">${isEdit ? "Modifica Scheda " + esc(t.code) : "Nuova Scheda Intervento"}</div>
+              <h2 class="text-lg font-extrabold">Compilazione & Assegnazione Tecnico</h2>
+            </div>
+            ${isEdit ? `<button type="button" onclick="state.editingTicketId=null;renderMain()" class="bg-blue-800 text-xs font-bold px-3 py-1.5 rounded-xl">+ Nuova Scheda Vuota</button>` : ""}
+          </div>
+
+          <div class="grid lg:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+              <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-1.5">
+                <h3 class="font-extrabold text-sm text-blue-950"><i class="fa-solid fa-user text-blue-700 mr-1.5"></i>Dati Cliente & Fidelity Card (-10%)</h3>
+                ${!isEdit && uniqueClients.length ? `
+                  <select onchange="window.autofillClientInForm(this.value)" class="border border-blue-200 bg-blue-50 text-blue-950 rounded-lg px-2 py-1 text-[11px] font-bold max-w-[210px]">
+                    <option value="">⚡ Carica cliente esistente...</option>
+                    ${uniqueClients.map(c => `<option value="${esc(c.id)}">${esc(c.clientName)} (${esc(c.phone)})</option>`).join("")}
+                  </select>` : ""}
+              </div>
+              <div class="grid sm:grid-cols-3 gap-2.5 text-xs">
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Cognome e Nome *</label>
+                  <input id="f-clientName" required value="${esc(t.clientName)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Es. Rossi Mario" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Telefono *</label>
+                  <input id="f-phone" required value="${esc(t.phone)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="339..." />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Codice Fiscale / P.IVA</label>
+                  <input id="f-cf" value="${esc(t.cf)}" class="w-full mt-1 border rounded-xl px-3 py-2 uppercase" placeholder="RSSMRA..." />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Email</label>
+                  <input id="f-email" type="email" value="${esc(t.email)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="cliente@email.it" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Titolo (Fidelity)</label>
+                  <select id="f-title" class="w-full mt-1 border rounded-xl px-2.5 py-2">
+                    <option value="Sig." ${t.title==="Sig."?"selected":""}>Sig.</option>
+                    <option value="Sig.ra" ${t.title==="Sig.ra"?"selected":""}>Sig.ra</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Data di Nascita <span class="text-amber-600">(Attiva Fidelity -10%)</span></label>
+                  <input id="f-dob" type="date" value="${esc(t.dob)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+              <div class="flex justify-between items-center border-b pb-1.5">
+                <h3 class="font-extrabold text-sm text-blue-950"><i class="fa-solid fa-map-location-dot text-red-600 mr-1.5"></i>Indirizzo & Mappa Google Live</h3>
+                <a id="f-maps-link" href="${mapsUrl(t)}" target="_blank" class="text-xs font-bold text-blue-700 hover:underline">Apri Google Maps ↗</a>
+              </div>
+              <div class="grid sm:grid-cols-4 gap-2 text-xs">
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Via e Civico *</label>
+                  <input id="f-address" required value="${esc(t.address)}" oninput="window.updateLiveMap()" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Via Roma 10" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">CAP</label>
+                  <input id="f-cap" value="${esc(t.cap)}" oninput="window.updateLiveMap()" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="00043" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Città / Zona</label>
+                  <input id="f-city" value="${esc(t.city || "Ciampino (RM)")}" oninput="window.updateLiveMap()" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+              </div>
+              <iframe id="f-map-iframe" class="w-full h-36 rounded-xl border bg-slate-100" loading="lazy" referrerpolicy="no-referrer-when-downgrade"
+                src="https://maps.google.com/maps?q=${encodeURIComponent([t.address || "Via Mura dei Francesi 144", t.cap || "00043", t.city || "Ciampino"].join(", "))}&output=embed"></iframe>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+              <h3 class="font-extrabold text-sm text-blue-950 border-b pb-1.5"><i class="fa-solid fa-plug text-blue-700 mr-1.5"></i>Elettrodomestico & Assistente Diagnosi Locale</h3>
+              <div class="grid sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <label class="font-bold text-slate-600">Tipologia</label>
+                  <select id="f-appliance" onchange="window.updateLocalDiagSuggestions()" class="w-full mt-1 border rounded-xl px-2.5 py-2">
+                    ${APPLIANCES.map(a => `<option value="${a}" ${t.appliance===a?"selected":""}>${a}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Marca</label>
+                  <input id="f-brand" value="${esc(t.brand)}" oninput="window.updateLocalDiagSuggestions()" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Es. Bosch, Electrolux..." />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Modello / Matricola</label>
+                  <input id="f-model" value="${esc(t.model)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="font-bold text-slate-600">Difetto Segnalato / Codice Errore *</label>
+                  <textarea id="f-defect" required rows="2" oninput="window.updateLocalDiagSuggestions()" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Es. Errore E20, non scarica acqua...">${esc(t.defect)}</textarea>
+                </div>
+              </div>
+              <div class="bg-blue-50/70 border border-blue-200 rounded-xl p-2.5 text-xs space-y-2">
+                <div class="flex justify-between items-center">
+                  <span class="font-extrabold text-blue-950"><i class="fa-solid fa-lightbulb text-amber-500 mr-1"></i>Suggerimenti Archivio Guasti Locale</span>
+                  <button type="button" onclick="window.saveCurrentToDiagArchive()" class="text-[11px] bg-blue-900 text-white font-bold px-2.5 py-1 rounded-lg">+ Memorizza in Archivio</button>
+                </div>
+                <div id="local-diag-suggestions" class="space-y-1.5"></div>
+              </div>
+            </div>
+
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+              <h3 class="font-extrabold text-sm text-blue-950 border-b pb-1.5"><i class="fa-solid fa-calendar-check text-emerald-600 mr-1.5"></i>Assegnazione, Appuntamento & Pagamenti</h3>
+              <div class="grid sm:grid-cols-3 gap-2.5 text-xs">
+                <div>
+                  <label class="font-bold text-slate-600">Tecnico</label>
+                  <select id="f-tech" class="w-full mt-1 border rounded-xl px-2.5 py-2 font-bold">
+                    ${[...TECHS, "Da assegnare"].map(x => `<option value="${x}" ${t.tech===x?"selected":""}>${x}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Stato</label>
+                  <select id="f-status" class="w-full mt-1 border rounded-xl px-2.5 py-2">
+                    ${STATUSES.map(s => `<option value="${s}" ${t.status===s?"selected":""}>${s}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Priorità</label>
+                  <select id="f-priority" class="w-full mt-1 border rounded-xl px-2.5 py-2">
+                    ${["Normale","Alta","Urgente"].map(p => `<option value="${p}" ${t.priority===p?"selected":""}>${p}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Data Appuntamento</label>
+                  <input id="f-apptDate" type="date" value="${esc(t.apptDate)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Fascia Oraria</label>
+                  <input id="f-apptSlot" value="${esc(t.apptSlot)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="09:00 - 11:00" />
+                  <div class="flex flex-wrap gap-1 mt-1">
+                    ${["09:00 - 11:00", "11:00 - 13:00", "15:00 - 17:00", "17:00 - 19:00"].map(slot => `
+                      <button type="button" onclick="document.getElementById('f-apptSlot').value='${slot}'" class="text-[10px] bg-slate-100 hover:bg-blue-100 text-slate-700 font-bold px-2 py-0.5 rounded-md">${slot}</button>
+                    `).join("")}
+                  </div>
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Importo Intervento (€)</label>
+                  <input id="f-amount" type="number" step="0.01" value="${esc(t.amount)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Acconto Lasciato (€)</label>
+                  <input id="f-deposit" type="number" step="0.01" value="${esc(t.deposit)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Costo Ricambio (€)</label>
+                  <input id="f-partCost" type="number" step="0.01" value="${esc(t.partCost)}" class="w-full mt-1 border rounded-xl px-3 py-2" />
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="font-bold text-slate-600">Ricambio Ordinato / In Attesa (se Sospeso)</label>
+                  <input id="f-pendingPart" value="${esc(t.pendingPart)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Es. Pompa scarico Bosch" />
+                </div>
+                <div>
+                  <label class="font-bold text-slate-600">Fornitore Ricambio</label>
+                  <input id="f-partSupplier" value="${esc(t.partSupplier)}" class="w-full mt-1 border rounded-xl px-3 py-2" placeholder="Es. Ricambi Center / Aswo" />
+                </div>
+                <div class="sm:col-span-3">
+                  <label class="font-bold text-slate-600">Note / Controlli per Tecnico / Riparazione Eseguita</label>
+                  <textarea id="f-repairNotes" rows="3" class="w-full mt-1 border rounded-xl px-3 py-2">${esc(t.repairNotes)}</textarea>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap gap-2 justify-end bg-white p-4 rounded-2xl border shadow-sm">
+            <button type="button" onclick="window.setTab('dashboard')" class="bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold px-4 py-2.5 rounded-xl">Annulla</button>
+            <button type="submit" class="bg-blue-900 hover:bg-blue-800 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow flex items-center gap-2">
+              <i class="fa-solid fa-cloud-arrow-up text-yellow-400"></i> Salva Scheda & Sincronizza Tecnico
+            </button>
+            <button type="button" onclick="window.saveTicketForm(event, true)" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold px-5 py-2.5 rounded-xl shadow flex items-center gap-2">
+              <i class="fa-brands fa-whatsapp"></i> Salva & Avvisa Tecnico su WhatsApp
+            </button>
+          </div>
+        </form>`;
+    }
+
+    let mapTimer = null;
+    window.updateLiveMap = () => {
+      clearTimeout(mapTimer);
+      mapTimer = setTimeout(() => {
+        const q = [document.getElementById("f-address")?.value, document.getElementById("f-cap")?.value, document.getElementById("f-city")?.value].filter(Boolean).join(", ");
+        const iframe = document.getElementById("f-map-iframe");
+        const link = document.getElementById("f-maps-link");
+        if (iframe && q) iframe.src = `https://maps.google.com/maps?q=${encodeURIComponent(q)}&output=embed`;
+        if (link && q) link.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+      }, 450);
+    };
+
+    window.updateLocalDiagSuggestions = () => {
+      const box = document.getElementById("local-diag-suggestions");
+      if (!box) return;
+      const app = (document.getElementById("f-appliance")?.value || "").toLowerCase();
+      const brand = (document.getElementById("f-brand")?.value || "").toLowerCase();
+      const def = (document.getElementById("f-defect")?.value || "").toLowerCase();
+      const matches = state.diagnosi.filter(d => {
+        const text = `${d.appliance} ${d.brand} ${d.code} ${d.symptom}`.toLowerCase();
+        if (!brand && !def) return d.appliance.toLowerCase() === app;
+        const words = (brand + " " + def).split(/\s+/).filter(w => w.length >= 2);
+        return d.appliance.toLowerCase() === app && (!words.length || words.some(w => text.includes(w)));
+      }).slice(0, 4);
+
+      box.innerHTML = matches.length ? matches.map(d => `
+        <div class="bg-white border border-blue-100 rounded-xl p-2 flex justify-between items-start gap-2">
+          <div>
+            <div class="font-bold text-blue-950">${esc(d.brand)} — ${esc(d.code)} (${esc(d.symptom)})</div>
+            <div class="text-slate-600">Controlli: ${esc(d.checks)}</div>
+            <div class="text-emerald-700 font-semibold">Ricambi probabili: ${esc(d.parts)}</div>
+          </div>
+          <button type="button" onclick="window.attachDiagToNotes('${esc(d.id)}')" class="shrink-0 bg-yellow-400 text-blue-950 font-bold px-2.5 py-1 rounded-lg text-[11px]">Allega</button>
+        </div>`).join("") : `<div class="text-slate-500 italic">Nessuna casistica locale trovata per questi termini.</div>`;
+    };
+
+    window.attachDiagToNotes = (diagId) => {
+      const d = state.diagnosi.find(x => x.id === diagId);
+      const notes = document.getElementById("f-repairNotes");
+      if (!d || !notes) return;
+      const add = `[Diagnosi ${d.code}] Controlli: ${d.checks} | Ricambi: ${d.parts}`;
+      notes.value = notes.value ? notes.value + "\n" + add : add;
+      toast("Diagnosi allegata alle note del tecnico!");
+    };
+
+    window.saveCurrentToDiagArchive = () => {
+      const appliance = document.getElementById("f-appliance")?.value || "Altro";
+      const brand = document.getElementById("f-brand")?.value.trim() || "Generico";
+      const symptom = document.getElementById("f-defect")?.value.trim();
+      const checks = document.getElementById("f-repairNotes")?.value.trim() || "Verifica tecnica in loco";
+      if (!symptom) return toast("Inserisci prima il difetto segnalato!", "warn");
+      autoLearnDiagnosis({ appliance, brand, defect: symptom, repairNotes: checks });
+      toast("Casistica memorizzata nell'Archivio Guasti!");
+      window.updateLocalDiagSuggestions();
+    };
+
+    function autoLearnDiagnosis({ appliance, brand, defect, repairNotes }) {
+      if (!defect || !repairNotes || repairNotes.length < 6) return;
+      const key = `${appliance}|${brand}|${defect}`.toLowerCase();
+      if (state.diagnosi.some(d => `${d.appliance}|${d.brand}|${d.symptom}`.toLowerCase() === key)) return;
+      state.diagnosi.unshift({
+        id: uid("DG"),
+        appliance: appliance || "Altro",
+        brand: brand || "Generico",
+        code: (defect.match(/\b[EF]\d{1,3}\b/i)?.[0] || "AUTO").toUpperCase(),
+        symptom: defect.slice(0, 120),
+        checks: repairNotes.slice(0, 220),
+        parts: "Da verifica rapportino"
+      });
+      syncMetaCloud();
+    }
+
+    window.saveTicketForm = async (e, sendWA) => {
+      if (e) e.preventDefault();
+      const val = (id) => document.getElementById(id)?.value?.trim() || "";
+      if (!val("f-clientName") || !val("f-phone") || !val("f-address") || !val("f-defect")) {
+        return toast("Compila i campi obbligatori (*)", "err");
+      }
+      const existing = state.tickets.find(x => x.id === state.editingTicketId);
+      const id = existing ? existing.id : uid("TK");
+      const code = existing ? existing.code : "ROK-" + String(1000 + state.tickets.length + 1);
+      const ticket = {
+        ...(existing || {}),
+        id, code,
+        clientName: val("f-clientName"),
+        phone: val("f-phone"),
+        cf: val("f-cf").toUpperCase(),
+        email: val("f-email"),
+        dob: val("f-dob"),
+        title: val("f-title") || "Sig.",
+        address: val("f-address"),
+        cap: val("f-cap"),
+        city: val("f-city"),
+        appliance: val("f-appliance"),
+        brand: val("f-brand"),
+        model: val("f-model"),
+        defect: val("f-defect"),
+        tech: val("f-tech"),
+        status: val("f-status"),
+        priority: val("f-priority"),
+        apptDate: val("f-apptDate"),
+        apptSlot: val("f-apptSlot"),
+        amount: num(val("f-amount")),
+        deposit: num(val("f-deposit")),
+        partCost: num(val("f-partCost")),
+        pendingPart: val("f-pendingPart"),
+        partSupplier: val("f-partSupplier"),
+        paymentMethod: val("f-paymentMethod") || existing?.paymentMethod || "Pagamento Contanti",
+        repairNotes: val("f-repairNotes"),
+        createdAt: existing?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      await syncTicketCloud(ticket);
+      if (ticket.dob) upsertFidelityFromClient({ title: ticket.title, name: ticket.clientName, phone: ticket.phone, email: ticket.email, dob: ticket.dob });
+      if (ticket.status === "Completata" && ticket.repairNotes) autoLearnDiagnosis(ticket);
+
+      state.editingTicketId = null;
+      toast(`Scheda ${ticket.code} salvata e sincronizzata!`);
+      if (sendWA) window.notifyTechWhatsApp(ticket.id);
+      window.setTab("dashboard");
+    };
+
+    /* =========================================================================
+       11. SEZIONE 3: ARCHIVIO GUASTI & DIAGNOSI (LOCALE)
+       ========================================================================= */
+    function renderDiagnosiTab() {
+      const q = (window.__diagQ || "").toLowerCase();
+      const list = state.diagnosi.filter(d => !q || `${d.appliance} ${d.brand} ${d.code} ${d.symptom} ${d.checks} ${d.parts}`.toLowerCase().includes(q));
+      return `
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <h2 class="font-extrabold text-blue-950 text-sm"><i class="fa-solid fa-stethoscope text-blue-700 mr-1.5"></i>Aggiungi Nuova Casistica Guasto (Archivio Locale)</h2>
+            <form onsubmit="window.addDiagnosis(event)" class="grid sm:grid-cols-6 gap-2 text-xs">
+              <select id="dg-app" class="border rounded-xl px-2 py-2">${APPLIANCES.map(a => `<option>${a}</option>`).join("")}</select>
+              <input id="dg-brand" required placeholder="Marca (es. Bosch)" class="border rounded-xl px-2.5 py-2" />
+              <input id="dg-code" placeholder="Cod. Errore (es. E20)" class="border rounded-xl px-2.5 py-2" />
+              <input id="dg-sym" required placeholder="Sintomo / Difetto" class="sm:col-span-3 border rounded-xl px-2.5 py-2" />
+              <input id="dg-chk" required placeholder="Controlli consigliati / Soluzione" class="sm:col-span-3 border rounded-xl px-2.5 py-2" />
+              <input id="dg-parts" placeholder="Ricambi probabili" class="sm:col-span-2 border rounded-xl px-2.5 py-2" />
+              <button class="bg-blue-900 text-white font-bold rounded-xl py-2">+ Aggiungi</button>
+            </form>
+          </div>
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <input value="${esc(window.__diagQ || "")}" oninput="window.__diagQ=this.value;renderMain()" placeholder="Cerca per marchio, elettrodomestico, codice errore o sintomo..." class="w-full border rounded-xl px-3.5 py-2 text-xs" />
+            <div class="grid md:grid-cols-2 gap-2.5">
+              ${list.map(d => `
+                <div class="border rounded-xl p-3 bg-slate-50 text-xs flex justify-between gap-2">
+                  <div class="space-y-1">
+                    <div class="font-extrabold text-blue-950">${esc(d.appliance)} • ${esc(d.brand)} <span class="bg-yellow-300 text-blue-950 px-1.5 py-0.5 rounded font-mono ml-1">${esc(d.code)}</span></div>
+                    <div class="font-semibold text-slate-800">${esc(d.symptom)}</div>
+                    <div class="text-slate-600">Controlli: ${esc(d.checks)}</div>
+                    <div class="text-emerald-700 font-semibold">Ricambi: ${esc(d.parts)}</div>
+                  </div>
+                  <button onclick="window.deleteDiagnosis('${esc(d.id)}')" class="text-red-500 hover:text-red-700 self-start"><i class="fa-solid fa-trash"></i></button>
+                </div>`).join("")}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    window.addDiagnosis = (e) => {
+      e.preventDefault();
+      state.diagnosi.unshift({
+        id: uid("DG"),
+        appliance: document.getElementById("dg-app").value,
+        brand: document.getElementById("dg-brand").value.trim(),
+        code: document.getElementById("dg-code").value.trim() || "-",
+        symptom: document.getElementById("dg-sym").value.trim(),
+        checks: document.getElementById("dg-chk").value.trim(),
+        parts: document.getElementById("dg-parts").value.trim() || "-"
+      });
+      syncMetaCloud();
+      toast("Casistica aggiunta all'Archivio Guasti!");
+      renderMain();
+    };
+    window.deleteDiagnosis = (id) => {
+      state.diagnosi = state.diagnosi.filter(d => d.id !== id);
+      syncMetaCloud();
+      renderMain();
+    };
+
+    /* =========================================================================
+       12. SEZIONE 4: MAGAZZINO RICAMBI
+       ========================================================================= */
+    function renderMagazzinoTab() {
+      return `
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <h2 class="font-extrabold text-blue-950 text-sm"><i class="fa-solid fa-boxes-stacked text-blue-700 mr-1.5"></i>Aggiungi Ricambio a Magazzino</h2>
+            <form onsubmit="window.addRicambio(event)" class="grid sm:grid-cols-6 gap-2 text-xs">
+              <input id="rk-code" required placeholder="Codice" class="border rounded-xl px-2.5 py-2" />
+              <input id="rk-desc" required placeholder="Descrizione ricambio" class="sm:col-span-2 border rounded-xl px-2.5 py-2" />
+              <input id="rk-brand" placeholder="Marca / Compatibilità" class="border rounded-xl px-2.5 py-2" />
+              <input id="rk-qty" type="number" value="1" min="0" placeholder="Q.tà" class="border rounded-xl px-2.5 py-2" />
+              <div class="flex gap-1.5">
+                <input id="rk-cost" type="number" step="0.01" placeholder="Costo €" class="w-full border rounded-xl px-2 py-2" />
+                <button class="bg-blue-900 text-white font-bold px-3.5 rounded-xl">+</button>
+              </div>
+            </form>
+          </div>
+          <div class="bg-white rounded-2xl shadow-sm border overflow-x-auto">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-blue-950 text-white">
+                <tr><th class="p-3">Codice</th><th class="p-3">Descrizione</th><th class="p-3">Marca / Compatibilità</th><th class="p-3 text-center">Giacenza</th><th class="p-3 text-right">Costo Unit.</th><th class="p-3 text-right">Azioni</th></tr>
+              </thead>
+              <tbody class="divide-y">
+                ${state.ricambi.length ? state.ricambi.map(r => `
+                  <tr class="hover:bg-slate-50">
+                    <td class="p-3 font-mono font-bold">${esc(r.code)}</td>
+                    <td class="p-3 font-semibold">${esc(r.desc)}</td>
+                    <td class="p-3 text-slate-600">${esc(r.brand)}</td>
+                    <td class="p-3 text-center">
+                      <div class="inline-flex items-center gap-2">
+                        <button onclick="window.updateRicambioQty('${esc(r.id)}', -1)" class="w-6 h-6 rounded-lg bg-slate-200 font-bold">-</button>
+                        <span class="font-extrabold ${r.qty <= 1 ? "text-red-600" : "text-blue-950"}">${r.qty}</span>
+                        <button onclick="window.updateRicambioQty('${esc(r.id)}', 1)" class="w-6 h-6 rounded-lg bg-slate-200 font-bold">+</button>
+                      </div>
+                    </td>
+                    <td class="p-3 text-right font-bold">${eur(r.cost)}</td>
+                    <td class="p-3 text-right"><button onclick="window.deleteRicambio('${esc(r.id)}')" class="text-red-600 hover:underline"><i class="fa-solid fa-trash"></i></button></td>
+                  </tr>`).join("") : `<tr><td colspan="6" class="p-8 text-center text-slate-400">Nessun ricambio in magazzino.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    window.addRicambio = (e) => {
+      e.preventDefault();
+      state.ricambi.unshift({
+        id: uid("RK"),
+        code: document.getElementById("rk-code").value.trim(),
+        desc: document.getElementById("rk-desc").value.trim(),
+        brand: document.getElementById("rk-brand").value.trim() || "-",
+        qty: parseInt(document.getElementById("rk-qty").value || "1", 10),
+        cost: num(document.getElementById("rk-cost").value)
+      });
+      syncMetaCloud();
+      toast("Ricambio salvato!");
+      renderMain();
+    };
+    window.updateRicambioQty = (id, delta) => {
+      const r = state.ricambi.find(x => x.id === id);
+      if (!r) return;
+      r.qty = Math.max(0, (r.qty || 0) + delta);
+      syncMetaCloud();
+      renderMain();
+    };
+    window.deleteRicambio = (id) => {
+      state.ricambi = state.ricambi.filter(x => x.id !== id);
+      syncMetaCloud();
+      renderMain();
+    };
+
+    /* =========================================================================
+       13. SEZIONE 5: AMMINISTRAZIONE, REPORT & VENDITA IN SOSTITUZIONE
+       ========================================================================= */
+    function inPeriod(dateStr, period) {
+      if (period === "Storico") return true;
+      if (!dateStr) return false;
+      const d = new Date(dateStr.slice(0, 10) + "T00:00:00");
+      const now = new Date();
+      if (period === "Settimanale") {
+        const diff = (now - d) / 86400000;
+        return diff >= -1 && diff <= 7;
+      }
+      if (period === "Mensile") return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+      if (period === "Annuale") return d.getFullYear() === now.getFullYear();
+      return true;
+    }
+
+    function computePeriodStats(period) {
+      const tks = state.tickets.filter(t => !t.isTest && inPeriod(t.apptDate || t.createdAt, period));
+      const vnd = state.vendite.filter(v => inPeriod(v.date, period));
+      const incassiInterventi = tks.reduce((s, t) => s + num(t.amount), 0);
+      const accontiInterventi = tks.reduce((s, t) => s + num(t.deposit), 0);
+      const accontiVendite = vnd.reduce((s, v) => s + num(v.deposit), 0);
+      const accontiTotali = accontiInterventi + accontiVendite;
+      const costoRicambi = tks.reduce((s, t) => s + num(t.partCost), 0);
+      const ricaviNetti = incassiInterventi + accontiVendite - costoRicambi;
+      return { period, tks, vnd, calls: tks.length, incassiInterventi, accontiTotali, costoRicambi, ricaviNetti };
+    }
+
+    function renderAmministrazioneTab() {
+      const periods = ["Settimanale", "Mensile", "Annuale", "Storico"];
+      const rows = periods.map(computePeriodStats);
+      const payStats = computePeriodStats(state.adminPayPeriod);
+      const byPay = PAY_METHODS.map(pm => {
+        const tSum = payStats.tks.filter(t => t.paymentMethod === pm).reduce((s, t) => s + num(t.amount), 0);
+        const vSum = payStats.vnd.filter(v => v.paymentMethod === pm).reduce((s, v) => s + num(v.deposit), 0);
+        return { pm, total: tSum + vSum };
+      });
+      const exp = state.expandedAdminPeriod ? rows.find(r => r.period === state.expandedAdminPeriod) : null;
+
+      return `
+        <div class="space-y-5">
+          <div class="bg-white rounded-2xl shadow-sm border overflow-hidden">
+            <div class="bg-blue-950 text-white px-4 py-3 flex flex-wrap justify-between items-center gap-2">
+              <h2 class="font-extrabold text-sm"><i class="fa-solid fa-chart-line text-yellow-400 mr-2"></i>Riepilogo Contabile per Periodo (Clicca una riga per espandere)</h2>
+              <button onclick="window.printAdminReportPDF()" class="bg-yellow-400 text-blue-950 font-extrabold text-xs px-3 py-1.5 rounded-xl"><i class="fa-solid fa-file-pdf mr-1"></i>Stampa Report Contabile PDF</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-100 text-slate-700 font-bold">
+                  <tr>
+                    <th class="p-3">Periodo</th>
+                    <th class="p-3 text-center">Totale Chiamate</th>
+                    <th class="p-3 text-right">Incassi Interventi</th>
+                    <th class="p-3 text-right">Acconti Ricevuti</th>
+                    <th class="p-3 text-right">Costo Ricambi</th>
+                    <th class="p-3 text-right">Totale Ricavi Netti</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y">
+                  ${rows.map(r => `
+                    <tr onclick="state.expandedAdminPeriod = state.expandedAdminPeriod==='${r.period}' ? null : '${r.period}'; renderMain()" class="cursor-pointer hover:bg-blue-50 ${state.expandedAdminPeriod===r.period ? "bg-blue-50 font-bold" : ""}">
+                      <td class="p-3 font-extrabold text-blue-950 flex items-center gap-2"><i class="fa-solid ${state.expandedAdminPeriod===r.period ? "fa-chevron-down" : "fa-chevron-right"} text-blue-600"></i>${r.period}</td>
+                      <td class="p-3 text-center font-bold">${r.calls}</td>
+                      <td class="p-3 text-right font-semibold text-emerald-700">${eur(r.incassiInterventi)}</td>
+                      <td class="p-3 text-right font-semibold text-amber-700">${eur(r.accontiTotali)}</td>
+                      <td class="p-3 text-right font-semibold text-red-600">${eur(r.costoRicambi)}</td>
+                      <td class="p-3 text-right font-black text-blue-950">${eur(r.ricaviNetti)}</td>
+                    </tr>`).join("")}
+                </tbody>
+              </table>
+            </div>
+
+            ${exp ? `
+              <div class="p-4 bg-slate-50 border-t-2 border-blue-200 space-y-4">
+                <div class="flex justify-between items-center">
+                  <h3 class="font-extrabold text-blue-950 text-sm">Dettaglio Periodo: ${exp.period}</h3>
+                  <button onclick="window.printPeriodDetailPDF('${exp.period}')" class="bg-blue-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl"><i class="fa-solid fa-print mr-1"></i>Stampa Dettaglio PDF</button>
+                </div>
+                <div class="overflow-x-auto bg-white rounded-xl border">
+                  <table class="w-full text-xs text-left">
+                    <thead class="bg-slate-100"><tr><th class="p-2.5">Cliente</th><th class="p-2.5">Riparazione / Esito</th><th class="p-2.5">Data</th><th class="p-2.5 text-right">Costo Int.</th><th class="p-2.5 text-right">Acconto</th><th class="p-2.5 text-right">Ricambio</th></tr></thead>
+                    <tbody class="divide-y">
+                      ${exp.tks.length ? exp.tks.map(t => `
+                        <tr>
+                          <td class="p-2.5">${renderClientHover(t.clientName, t.phone)}</td>
+                          <td class="p-2.5 text-slate-600">${esc(t.appliance)} ${esc(t.brand)} — ${esc(t.repairNotes || t.defect)} <span class="text-[10px] font-bold text-slate-400">(${esc(t.status)})</span></td>
+                          <td class="p-2.5">${esc(t.apptDate || t.createdAt?.slice(0,10))}</td>
+                          <td class="p-2.5 text-right font-bold">${eur(t.amount)}</td>
+                          <td class="p-2.5 text-right text-amber-700">${eur(t.deposit)}</td>
+                          <td class="p-2.5 text-right text-red-600">${eur(t.partCost)}</td>
+                        </tr>`).join("") : `<tr><td colspan="6" class="p-4 text-center text-slate-400">Nessun intervento nel periodo.</td></tr>`}
+                    </tbody>
+                  </table>
+                </div>
+                ${exp.vnd.length ? `
+                  <div class="overflow-x-auto bg-white rounded-xl border">
+                    <div class="px-3 py-2 bg-amber-50 font-bold text-xs text-amber-900 border-b">Acconti Vendite Elettrodomestici in Sostituzione (${exp.period})</div>
+                    <table class="w-full text-xs text-left">
+                      <thead class="bg-slate-50"><tr><th class="p-2.5">Cliente</th><th class="p-2.5">Prodotto</th><th class="p-2.5">Data</th><th class="p-2.5 text-right">Costo</th><th class="p-2.5 text-right">Acconto</th></tr></thead>
+                      <tbody class="divide-y">
+                        ${exp.vnd.map(v => `<tr><td class="p-2.5">${renderClientHover(v.clientName, v.phone)}</td><td class="p-2.5">${esc(v.product)}</td><td class="p-2.5">${esc(v.date)}</td><td class="p-2.5 text-right">${eur(v.price)}</td><td class="p-2.5 text-right font-bold text-amber-700">${eur(v.deposit)}</td></tr>`).join("")}
+                      </tbody>
+                    </table>
+                  </div>` : ""}
+              </div>` : ""}
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <div class="flex flex-wrap justify-between items-center gap-2">
+              <h3 class="font-extrabold text-sm text-blue-950"><i class="fa-solid fa-credit-card text-blue-700 mr-1.5"></i>Totali Incassi per Forma di Pagamento</h3>
+              <select onchange="state.adminPayPeriod=this.value;renderMain()" class="border rounded-xl px-2.5 py-1.5 text-xs font-bold">
+                ${periods.map(p => `<option value="${p}" ${state.adminPayPeriod===p?"selected":""}>Periodo: ${p}</option>`).join("")}
+              </select>
+            </div>
+            <div class="grid sm:grid-cols-3 gap-3">
+              ${byPay.map(x => `
+                <div class="rounded-xl p-3.5 border bg-slate-50 flex justify-between items-center">
+                  <div class="text-xs font-bold text-slate-600">${esc(x.pm)}</div>
+                  <div class="text-lg font-black text-blue-950">${eur(x.total)}</div>
+                </div>`).join("")}
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-4">
+            <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-2">
+              <h3 class="font-extrabold text-sm text-blue-950"><i class="fa-solid fa-truck-ramp-box text-amber-600 mr-1.5"></i>Appendice Vendita Elettrodomestici in Sostituzione</h3>
+              <button onclick="window.printVenditeAppendicePDF()" class="bg-blue-900 text-white text-xs font-bold px-3 py-1.5 rounded-xl"><i class="fa-solid fa-print mr-1"></i>Stampa Appendice Vendite PDF</button>
+            </div>
+
+            <form onsubmit="window.saveVendita(event)" class="grid sm:grid-cols-4 gap-2.5 text-xs bg-slate-50 p-3 rounded-xl border">
+              <div class="sm:col-span-2">
+                <label class="font-bold text-slate-600">Importa Cliente da Scheda Esistente</label>
+                <select onchange="window.importClientToVendita(this.value)" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white">
+                  <option value="">-- Seleziona scheda per precompilare --</option>
+                  ${state.tickets.map(t => `<option value="${esc(t.id)}">${esc(t.code)} - ${esc(t.clientName)} (${esc(t.appliance)})</option>`).join("")}
+                </select>
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Cliente *</label>
+                <input id="v-client" required class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Telefono</label>
+                <input id="v-phone" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="font-bold text-slate-600">Nuovo Elettrodomestico / Modello *</label>
+                <input id="v-prod" required placeholder="Es. Lavatrice Bosch 8Kg Serie 4" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="font-bold text-slate-600">Note Consegna / Ritiro RAEE</label>
+                <input id="v-notes" placeholder="Consegna al piano + ritiro usato RAEE" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Costo Prodotto (€) *</label>
+                <input id="v-price" type="number" step="0.01" required oninput="window.calcVenditaSaldo()" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Acconto Versato (€)</label>
+                <input id="v-dep" type="number" step="0.01" value="0" oninput="window.calcVenditaSaldo()" class="w-full mt-1 border rounded-xl px-2.5 py-2 bg-white" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Forma di Pagamento</label>
+                <select id="v-pay" class="w-full mt-1 border rounded-xl px-2 py-2 bg-white">${PAY_METHODS.map(p => `<option>${p}</option>`).join("")}</select>
+              </div>
+              <div class="flex flex-col justify-end">
+                <div class="text-[11px] font-bold text-slate-500 mb-1">Saldo alla consegna: <span id="v-saldo-preview" class="text-blue-950 font-black">€ 0,00</span></div>
+                <button class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2 rounded-xl">+ Registra Vendita</button>
+              </div>
+            </form>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs text-left">
+                <thead class="bg-slate-100"><tr><th class="p-2.5">Data</th><th class="p-2.5">Cliente</th><th class="p-2.5">Nuovo Apparecchio</th><th class="p-2.5 text-right">Costo</th><th class="p-2.5 text-right">Acconto</th><th class="p-2.5 text-right">Saldo</th><th class="p-2.5 text-right">Azioni</th></tr></thead>
+                <tbody class="divide-y">
+                  ${state.vendite.length ? state.vendite.map(v => `
+                    <tr>
+                      <td class="p-2.5">${esc(v.date)}</td>
+                      <td class="p-2.5">${renderClientHover(v.clientName, v.phone)}</td>
+                      <td class="p-2.5"><strong>${esc(v.product)}</strong><div class="text-[11px] text-slate-500">${esc(v.notes)}</div></td>
+                      <td class="p-2.5 text-right font-bold">${eur(v.price)}</td>
+                      <td class="p-2.5 text-right text-amber-700 font-bold">${eur(v.deposit)}</td>
+                      <td class="p-2.5 text-right font-black text-blue-950">${eur(num(v.price) - num(v.deposit))}</td>
+                      <td class="p-2.5 text-right whitespace-nowrap">
+                        <button onclick="window.printSingleVenditaPDF('${esc(v.id)}')" class="bg-blue-900 text-white px-2.5 py-1 rounded-lg font-bold mr-1">PDF Ordine</button>
+                        <button onclick="window.deleteVendita('${esc(v.id)}')" class="text-red-600"><i class="fa-solid fa-trash"></i></button>
+                      </td>
+                    </tr>`).join("") : `<tr><td colspan="7" class="p-6 text-center text-slate-400">Nessuna vendita in sostituzione registrata.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    window.importClientToVendita = (tkId) => {
+      const t = state.tickets.find(x => x.id === tkId);
+      if (!t) return;
+      document.getElementById("v-client").value = t.clientName || "";
+      document.getElementById("v-phone").value = t.phone || "";
+    };
+    window.calcVenditaSaldo = () => {
+      const s = num(document.getElementById("v-price")?.value) - num(document.getElementById("v-dep")?.value);
+      const el = document.getElementById("v-saldo-preview");
+      if (el) el.textContent = eur(Math.max(0, s));
+    };
+    window.saveVendita = (e) => {
+      e.preventDefault();
+      state.vendite.unshift({
+        id: uid("VND"),
+        date: todayISO(),
+        clientName: document.getElementById("v-client").value.trim(),
+        phone: document.getElementById("v-phone").value.trim(),
+        product: document.getElementById("v-prod").value.trim(),
+        notes: document.getElementById("v-notes").value.trim(),
+        price: num(document.getElementById("v-price").value),
+        deposit: num(document.getElementById("v-dep").value),
+        paymentMethod: document.getElementById("v-pay").value
+      });
+      syncMetaCloud();
+      toast("Vendita registrata!");
+      renderMain();
+    };
+    window.deleteVendita = (id) => {
+      state.vendite = state.vendite.filter(v => v.id !== id);
+      syncMetaCloud();
+      renderMain();
+    };
+
+    function printDocShell(title, bodyHtml) {
+      document.getElementById("print-stage").innerHTML = `
+        <div class="p-6 font-sans text-slate-900">
+          <div class="bg-blue-900 print-exact text-white p-4 rounded-xl flex justify-between items-center mb-5">
+            <div>${getLogoSVG(true)}</div>
+            <div class="text-right text-xs">
+              <div class="font-black text-yellow-400 text-sm">${title}</div>
+              <div>${COMPANY.address} • P.IVA ${COMPANY.piva}</div>
+              <div>Tel. ${COMPANY.tel} • Cell. ${COMPANY.cell} • ${COMPANY.web}</div>
+            </div>
+          </div>
+          ${bodyHtml}
+        </div>`;
+      window.print();
+    }
+
+    window.printAdminReportPDF = () => {
+      const rows = ["Settimanale","Mensile","Annuale","Storico"].map(computePeriodStats);
+      printDocShell("REPORT CONTABILE AMMINISTRATIVO", `
+        <table class="w-full text-xs border-collapse border">
+          <thead><tr class="bg-slate-100"><th class="border p-2 text-left">Periodo</th><th class="border p-2">Chiamate</th><th class="border p-2 text-right">Incassi Int.</th><th class="border p-2 text-right">Acconti</th><th class="border p-2 text-right">Costo Ricambi</th><th class="border p-2 text-right">Ricavi Netti</th></tr></thead>
+          <tbody>${rows.map(r => `<tr><td class="border p-2 font-bold">${r.period}</td><td class="border p-2 text-center">${r.calls}</td><td class="border p-2 text-right">${eur(r.incassiInterventi)}</td><td class="border p-2 text-right">${eur(r.accontiTotali)}</td><td class="border p-2 text-right">${eur(r.costoRicambi)}</td><td class="border p-2 text-right font-bold">${eur(r.ricaviNetti)}</td></tr>`).join("")}</tbody>
+        </table>`);
+    };
+
+    window.printPeriodDetailPDF = (period) => {
+      const s = computePeriodStats(period);
+      printDocShell(`DETTAGLIO CONTABILE — ${period.toUpperCase()}`, `
+        <table class="w-full text-xs border-collapse border mb-4">
+          <thead><tr class="bg-slate-100"><th class="border p-2 text-left">Cliente</th><th class="border p-2 text-left">Riparazione / Esito</th><th class="border p-2">Data</th><th class="border p-2 text-right">Importo</th><th class="border p-2 text-right">Acconto</th><th class="border p-2 text-right">Ricambio</th></tr></thead>
+          <tbody>${s.tks.map(t => `<tr><td class="border p-2 font-bold">${esc(t.clientName)}</td><td class="border p-2">${esc(t.appliance)} ${esc(t.brand)} - ${esc(t.repairNotes||t.defect)}</td><td class="border p-2 text-center">${esc(t.apptDate||"")}</td><td class="border p-2 text-right">${eur(t.amount)}</td><td class="border p-2 text-right">${eur(t.deposit)}</td><td class="border p-2 text-right">${eur(t.partCost)}</td></tr>`).join("")}</tbody>
+        </table>
+        <div class="text-right font-bold text-sm">Ricavi Netti Periodo: ${eur(s.ricaviNetti)}</div>`);
+    };
+
+    window.printSingleVenditaPDF = (id) => {
+      const v = state.vendite.find(x => x.id === id);
+      if (!v) return;
+      printDocShell("ORDINE VENDITA ELETTRODOMESTICO IN SOSTITUZIONE", `
+        <div class="border rounded-xl p-4 space-y-2 text-sm">
+          <div><strong>Data Ordine:</strong> ${esc(v.date)}</div>
+          <div><strong>Cliente:</strong> ${esc(v.clientName)} (${esc(v.phone)})</div>
+          <div><strong>Nuovo Elettrodomestico:</strong> ${esc(v.product)}</div>
+          <div><strong>Note Consegna / Ritiro RAEE:</strong> ${esc(v.notes || "-")}</div>
+          <div><strong>Forma di Pagamento:</strong> ${esc(v.paymentMethod)}</div>
+          <hr class="my-3"/>
+          <div class="grid grid-cols-3 text-center font-bold">
+            <div>Costo Prodotto<br/><span class="text-lg">${eur(v.price)}</span></div>
+            <div>Acconto Versato<br/><span class="text-lg">${eur(v.deposit)}</span></div>
+            <div>Saldo alla Consegna<br/><span class="text-lg text-blue-900">${eur(num(v.price)-num(v.deposit))}</span></div>
+          </div>
+        </div>`);
+    };
+
+    window.printVenditeAppendicePDF = () => {
+      printDocShell("APPENDICE VENDITE ELETTRODOMESTICI IN SOSTITUZIONE", `
+        <table class="w-full text-xs border-collapse border">
+          <thead><tr class="bg-slate-100"><th class="border p-2">Data</th><th class="border p-2 text-left">Cliente</th><th class="border p-2 text-left">Prodotto</th><th class="border p-2 text-right">Costo</th><th class="border p-2 text-right">Acconto</th><th class="border p-2 text-right">Saldo</th></tr></thead>
+          <tbody>${state.vendite.map(v => `<tr><td class="border p-2">${esc(v.date)}</td><td class="border p-2 font-bold">${esc(v.clientName)}</td><td class="border p-2">${esc(v.product)}</td><td class="border p-2 text-right">${eur(v.price)}</td><td class="border p-2 text-right">${eur(v.deposit)}</td><td class="border p-2 text-right font-bold">${eur(num(v.price)-num(v.deposit))}</td></tr>`).join("")}</tbody>
+        </table>`);
+    };
+
+    /* =========================================================================
+       14. SEZIONE 6: RICEVUTA FISCALE CLIENTE, FIRMA TOUCH & GARANZIA EUROPEA
+       ========================================================================= */
+    function buildReceiptHTML(t, forPrint = false) {
+      const residuo = Math.max(0, num(t.amount) - num(t.deposit));
+      return `
+        <div class="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden max-w-3xl mx-auto">
+          <div class="bg-blue-900 print-exact text-white p-5 flex flex-wrap justify-between items-center gap-3 border-b-4 border-yellow-400">
+            <div>${getLogoSVG(false)}</div>
+            <div class="text-right text-xs leading-relaxed">
+              <div class="text-base font-black text-yellow-400 tracking-wide">${COMPANY.name}</div>
+              <div>${COMPANY.address}</div>
+              <div>P.IVA: <strong>${COMPANY.piva}</strong> • ${COMPANY.web}</div>
+              <div>Tel. <strong>${COMPANY.tel}</strong> • Cell. <strong>${COMPANY.cell}</strong></div>
+            </div>
+          </div>
+
+          <div class="p-5 space-y-4 text-xs">
+            <div class="flex justify-between items-center border-b pb-2">
+              <div><span class="font-black text-blue-950 text-sm">RICEVUTA INTERVENTO TECNICO</span> <span class="font-mono text-slate-500 ml-2">N. ${esc(t.code)}</span></div>
+              <div class="font-bold text-slate-600">Data: ${esc(t.apptDate || todayISO())}</div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border">
+              <div>
+                <div class="text-[10px] font-bold uppercase text-slate-400">Dati Cliente</div>
+                <div class="font-extrabold text-sm text-blue-950">${esc(t.clientName)}</div>
+                <div>${esc([t.address, t.cap, t.city].filter(Boolean).join(", "))}</div>
+                <div>Tel: <strong>${esc(t.phone)}</strong></div>
+                <div>CF / P.IVA: <strong>${esc(t.cf || "Non fornito")}</strong></div>
+              </div>
+              <div>
+                <div class="text-[10px] font-bold uppercase text-slate-400">Elettrodomestico</div>
+                <div class="font-bold text-slate-900">${esc(t.appliance)} — ${esc(t.brand)} ${esc(t.model)}</div>
+                <div class="mt-1"><strong>Difetto segnalato:</strong> ${esc(t.defect)}</div>
+                <div class="mt-1"><strong>Esito / Intervento:</strong> ${esc(t.repairNotes || "Verifica e assistenza tecnica")}</div>
+              </div>
+            </div>
+
+            <div class="grid sm:grid-cols-4 gap-2.5 items-center bg-blue-50/70 p-3 rounded-xl border border-blue-200">
+              <div><div class="text-[10px] text-slate-500 font-bold uppercase">Totale Intervento</div><div class="text-base font-black text-blue-950">${eur(t.amount)}</div></div>
+              <div><div class="text-[10px] text-slate-500 font-bold uppercase">Acconto</div><div class="text-base font-bold text-amber-700">${eur(t.deposit)}</div></div>
+              <div><div class="text-[10px] text-slate-500 font-bold uppercase">Saldo</div><div class="text-base font-black text-emerald-700">${eur(residuo)}</div></div>
+              <div>
+                <div class="text-[10px] text-slate-500 font-bold uppercase">Forma di Pagamento</div>
+                ${forPrint ? `<div class="font-bold text-blue-950 mt-0.5">${esc(t.paymentMethod || "Pagamento Contanti")}</div>` : `
+                  <select onchange="window.updateReceiptPayment('${esc(t.id)}', this.value)" class="w-full mt-1 border rounded-xl px-2 py-1 text-xs font-bold bg-white">
+                    ${PAY_METHODS.map(p => `<option value="${p}" ${t.paymentMethod===p?"selected":""}>${p}</option>`).join("")}
+                  </select>`}
+              </div>
+            </div>
+
+            <div class="border rounded-xl p-3 space-y-2">
+              <div class="flex justify-between items-center">
+                <span class="font-bold text-slate-700">Firma del Cliente per Accettazione e Collaudo</span>
+                ${!forPrint ? `
+                  <div class="flex gap-1.5">
+                    <button type="button" onclick="window.clearSignature()" class="bg-slate-200 text-slate-700 font-bold px-2.5 py-1 rounded-lg">Cancella</button>
+                    <button type="button" onclick="window.confirmSignature('${esc(t.id)}')" class="bg-emerald-600 text-white font-bold px-2.5 py-1 rounded-lg">Conferma Firma</button>
+                  </div>` : ""}
+              </div>
+              ${forPrint
+                ? (t.signature ? `<img src="${t.signature}" class="h-24 object-contain border-b border-slate-300" />` : `<div class="h-16 border-b border-dashed border-slate-400"></div>`)
+                : `
+                  ${t.signature ? `<div class="text-[11px] text-emerald-700 font-bold mb-1"><i class="fa-solid fa-check-circle mr-1"></i>Firma salvata sul Cloud (puoi rifirmare sotto per aggiornarla):</div><img src="${t.signature}" class="h-20 border rounded-lg bg-slate-50 mb-2" />` : ""}
+                  <canvas id="sig-canvas" width="560" height="130" class="w-full h-32 border-2 border-dashed border-blue-300 rounded-xl bg-slate-50"></canvas>
+                `}
+            </div>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-700 leading-relaxed">
+              <strong>GARANZIA LEGALE EUROPEA:</strong> Gli interventi eseguiti e i ricambi installati sono coperti da garanzia di conformità ai sensi del <strong>D.Lgs. 206/2005 (Codice del Consumo)</strong> e della <strong>Direttiva UE 2019/771</strong>. La garanzia copre esclusivamente il difetto e i componenti oggetto della presente riparazione, previa esibizione di questo documento.
+            </div>
+
+            <div class="bg-yellow-100 print-exact border-2 border-blue-950 rounded-xl p-3 text-xs text-blue-950 font-extrabold leading-relaxed">
+              AVVISO IMPORTANTE PER LA GARANZIA: IL TECNICO CHE ESEGUE IL LAVORO NON DOVRÀ ASSOLUTAMENTE LASCIARE IL PROPRIO NUMERO DI CELLULARE PERSONALE. PER AVERE DIRITTO ALLA GARANZIA, IL CLIENTE DOVRÀ SEMPRE FARE RIFERIMENTO ESCLUSIVAMENTE AL CENTRO ASSISTENZA RIPARAZIONI OK AI NUMERI UFFICIALI 06 24597461 E CELL. 339 4033231.
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderRicevuteTab() {
+      if (!state.selectedReceiptId && state.tickets.length) state.selectedReceiptId = state.tickets[0].id;
+      const t = state.tickets.find(x => x.id === state.selectedReceiptId);
+      const waMsg = t ? encodeURIComponent(`🧾 *RICEVUTA ${COMPANY.name}*\nScheda: ${t.code}\nCliente: ${t.clientName}\nApparecchio: ${t.appliance} ${t.brand}\nIntervento: ${t.repairNotes || t.defect}\nTotale: ${eur(t.amount)} (Acconto: ${eur(t.deposit)})\nPagamento: ${t.paymentMethod}\n\n✅ Garanzia ai sensi D.Lgs. 206/2005 e Dir. UE 2019/771.\n⚠️ Per la garanzia fare riferimento esclusivamente al Centro Assistenza: Tel. ${COMPANY.tel} — Cell. ${COMPANY.cell}`) : "";
+
+      return `
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl p-3.5 shadow-sm border flex flex-wrap items-center justify-between gap-2">
+            <select onchange="state.selectedReceiptId=this.value;renderMain()" class="border rounded-xl px-3 py-2 text-xs font-bold flex-1 min-w-[220px]">
+              ${state.tickets.map(x => `<option value="${esc(x.id)}" ${x.id===state.selectedReceiptId?"selected":""}>${esc(x.code)} — ${esc(x.clientName)} (${esc(x.appliance)})</option>`).join("")}
+            </select>
+            ${t ? `
+              <div class="flex flex-wrap gap-1.5 text-xs font-bold">
+                <button onclick="window.printReceiptPDF('${esc(t.id)}')" class="bg-blue-900 text-white px-3.5 py-2 rounded-xl"><i class="fa-solid fa-file-pdf mr-1"></i>Stampa / PDF</button>
+                <a href="https://wa.me/${waPhone(t.phone)}?text=${waMsg}" target="_blank" class="bg-emerald-600 text-white px-3.5 py-2 rounded-xl"><i class="fa-brands fa-whatsapp mr-1"></i>Invia WhatsApp</a>
+                <a href="mailto:${encodeURIComponent(t.email || "")}?subject=${encodeURIComponent("Ricevuta " + COMPANY.name + " " + t.code)}&body=${waMsg}" class="bg-slate-700 text-white px-3.5 py-2 rounded-xl"><i class="fa-solid fa-envelope mr-1"></i>Email</a>
+              </div>` : ""}
+          </div>
+          ${t ? buildReceiptHTML(t, false) : `<div class="bg-white rounded-2xl p-10 text-center text-slate-400">Nessuna scheda disponibile.</div>`}
+        </div>`;
+    }
+
+    window.updateReceiptPayment = async (id, pm) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      t.paymentMethod = pm;
+      await syncTicketCloud(t);
+      toast("Forma di pagamento aggiornata!");
+    };
+
+    window.printReceiptPDF = (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      document.getElementById("print-stage").innerHTML = `<div class="p-4">${buildReceiptHTML(t, true)}</div>`;
+      window.print();
+    };
+
+    function initSignaturePad() {
+      const canvas = document.getElementById("sig-canvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#0f172a";
+      let drawing = false;
+      state.sigHasDrawn = false;
+
+      const pos = (e) => {
+        const r = canvas.getBoundingClientRect();
+        const pt = e.touches ? e.touches[0] : e;
+        return { x: (pt.clientX - r.left) * (canvas.width / r.width), y: (pt.clientY - r.top) * (canvas.height / r.height) };
+      };
+      const start = (e) => { drawing = true; state.sigHasDrawn = true; const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); e.preventDefault(); };
+      const move = (e) => { if (!drawing) return; const p = pos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); e.preventDefault(); };
+      const end = () => { drawing = false; };
+
+      canvas.onmousedown = start; canvas.onmousemove = move; window.addEventListener("mouseup", end);
+      canvas.ontouchstart = start; canvas.ontouchmove = move; canvas.ontouchend = end;
+    }
+
+    window.clearSignature = () => {
+      const c = document.getElementById("sig-canvas");
+      if (c) { c.getContext("2d").clearRect(0, 0, c.width, c.height); state.sigHasDrawn = false; }
+    };
+
+    window.confirmSignature = async (id) => {
+      const c = document.getElementById("sig-canvas");
+      const t = state.tickets.find(x => x.id === id);
+      if (!c || !t) return;
+      if (!state.sigHasDrawn) return toast("Disegna prima la firma nel riquadro!", "warn");
+      t.signature = c.toDataURL("image/png");
+      await syncTicketCloud(t);
+      toast("Firma digitale salvata sul Cloud!");
+      renderMain();
+    };
+
+    /* =========================================================================
+       15. SEZIONE 7: FIDELITY & COMPLEANNI (TAB SEDE)
+       ========================================================================= */
+    function renderFidelityTab() {
+      return `
+        <div class="space-y-4">
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <h2 class="font-extrabold text-sm text-blue-950"><i class="fa-solid fa-cake-candles text-amber-500 mr-1.5"></i>Registra Nuova Fidelity Card (-10% Rinnovo Automatico Annuale)</h2>
+            <form onsubmit="window.addManualFidelity(event)" class="grid sm:grid-cols-6 gap-2 text-xs">
+              <select id="fd-title" class="border rounded-xl px-2 py-2"><option>Sig.</option><option>Sig.ra</option></select>
+              <input id="fd-name" required placeholder="Cognome e Nome" class="sm:col-span-2 border rounded-xl px-2.5 py-2" />
+              <input id="fd-phone" placeholder="Telefono" class="border rounded-xl px-2.5 py-2" />
+              <input id="fd-dob" type="date" required class="border rounded-xl px-2.5 py-2" />
+              <button class="bg-blue-900 text-white font-bold rounded-xl py-2">+ Genera Card</button>
+            </form>
+          </div>
+          <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+            ${state.fidelity.length ? state.fidelity.map(f => {
+              const d = getFidelityDates(f.dob);
+              return `
+                <div class="bg-white rounded-2xl p-4 shadow-sm border ${d.isToday ? "border-yellow-400 ring-2 ring-yellow-300" : "border-slate-200"} space-y-2.5 text-xs">
+                  <div class="flex justify-between items-start">
+                    <div>
+                      <div class="font-mono font-bold text-blue-700">${esc(f.code)}</div>
+                      <div class="font-extrabold text-sm text-blue-950">${esc(f.title)} ${esc(f.name)}</div>
+                      <div class="text-slate-500">${esc(f.phone || "-")} • Compleanno: <strong>${esc(d.md)}</strong></div>
+                    </div>
+                    ${d.isToday ? `<span class="bg-yellow-400 text-blue-950 font-black px-2 py-0.5 rounded-full">🎂 OGGI!</span>` : `<span class="bg-blue-50 text-blue-900 font-bold px-2 py-0.5 rounded-full">-10%</span>`}
+                  </div>
+                  <div class="text-[11px] text-slate-600 bg-slate-50 rounded-xl p-2">Valida fino al: <strong>${esc(d.validUntil)}</strong> (rinnovo automatico)</div>
+                  <div class="flex gap-1.5">
+                    <button onclick="window.openFidelityModal('${esc(f.code)}')" class="flex-1 bg-blue-900 text-white font-bold py-1.5 rounded-xl">Apri Cartolina</button>
+                    <button onclick="window.deleteFidelity('${esc(f.id)}')" class="text-red-600 px-2"><i class="fa-solid fa-trash"></i></button>
+                  </div>
+                </div>`;
+            }).join("") : `<div class="col-span-full bg-white rounded-2xl p-10 text-center text-slate-400">Nessuna Fidelity Card ancora registrata.</div>`}
+          </div>
+        </div>`;
+    }
+
+    window.addManualFidelity = (e) => {
+      e.preventDefault();
+      upsertFidelityFromClient({
+        title: document.getElementById("fd-title").value,
+        name: document.getElementById("fd-name").value.trim(),
+        phone: document.getElementById("fd-phone").value.trim(),
+        dob: document.getElementById("fd-dob").value
+      });
+      toast("Fidelity Card generata e salvata sul Cloud!");
+      renderMain();
+    };
+    window.deleteFidelity = (id) => {
+      state.fidelity = state.fidelity.filter(f => f.id !== id);
+      syncMetaCloud();
+      renderMain();
+    };
+
+    window.autofillClientInForm = (tkId) => {
+      const prev = state.tickets.find(x => x.id === tkId);
+      if (!prev) return;
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+      setVal("f-clientName", prev.clientName);
+      setVal("f-phone", prev.phone);
+      setVal("f-cf", prev.cf);
+      setVal("f-email", prev.email);
+      setVal("f-dob", prev.dob);
+      setVal("f-title", prev.title || "Sig.");
+      setVal("f-address", prev.address);
+      setVal("f-cap", prev.cap);
+      setVal("f-city", prev.city);
+      window.updateLiveMap();
+      toast(`Dati di ${prev.clientName} caricati!`);
+    };
+
+    /* =========================================================================
+       16. AREA APP TECNICO (SMARTPHONE BATTISTA & ALESSANDRO)
+       ========================================================================= */
+    function renderTechApp() {
+      const myTickets = state.tickets.filter(t => t.tech === state.techName);
+      const todayList = myTickets.filter(t => t.apptDate === todayISO() && !isClosedStatus(t.status));
+      const shownList = state.techFilter === "open"
+        ? myTickets.filter(t => !isClosedStatus(t.status))
+        : state.techFilter === "closed"
+        ? myTickets.filter(t => isClosedStatus(t.status))
+        : myTickets;
+      const activeT = myTickets.find(t => t.id === state.techActiveTicketId);
+      const closedCalloutT = state.lastCalloutClosedTicket;
+
+      return `
+        <div class="space-y-4 max-w-2xl mx-auto">
+          <div class="bg-yellow-400 text-slate-950 rounded-2xl p-3.5 shadow border-2 border-slate-950 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-extrabold flex items-center gap-2">
+              <i class="fa-solid fa-bell text-lg"></i>
+              <span>${state.soundEnabled ? "Suoneria 3-toni, vibrazione e avvisi ATTIVI" : "Sblocca suoneria e vibrazione per nuove schede dalla Sede"}</span>
+            </div>
+            <button onclick="window.enableTechNotifications()" class="bg-slate-950 hover:bg-slate-800 text-yellow-400 text-xs font-extrabold px-3.5 py-2 rounded-xl">
+              <i class="fa-solid fa-volume-high mr-1"></i>${state.soundEnabled ? "Testa Suono" : "Attiva Suono & Notifiche"}
+            </button>
+          </div>
+
+          <div class="bg-blue-950 text-white rounded-2xl p-3.5 flex items-center justify-between gap-2">
+            <div class="text-xs"><span class="text-yellow-400 font-bold uppercase block">App Tecnico Smartphone</span><span class="font-extrabold text-base">${esc(state.techName)}</span></div>
+            <div class="flex gap-1 bg-blue-900 p-1 rounded-xl text-xs font-bold">
+              ${TECHS.map(t => `<button onclick="state.techName='${t}';state.techActiveTicketId=null;state.lastCalloutClosedTicket=null;renderMain()" class="px-3 py-1.5 rounded-lg ${state.techName===t?"bg-yellow-400 text-blue-950":"text-blue-200"}">${t}</button>`).join("")}
+            </div>
+          </div>
+
+          ${closedCalloutT ? `
+            <div class="bg-emerald-50 border-2 border-emerald-600 rounded-2xl p-4 shadow space-y-2.5 text-xs">
+              <div class="flex justify-between items-start gap-2">
+                <div class="font-extrabold text-emerald-900 text-sm"><i class="fa-solid fa-circle-check text-emerald-600 mr-1.5"></i>Intervento Chiuso — Diritto di Chiamata € 50,00</div>
+                <button onclick="state.lastCalloutClosedTicket=null;renderMain()" class="text-slate-500 hover:text-slate-800"><i class="fa-solid fa-xmark"></i></button>
+              </div>
+              <p class="text-slate-700">Scheda <strong>${esc(closedCalloutT.code)}</strong> (${esc(closedCalloutT.clientName)}) chiusa a <strong>€ 50,00</strong> e comunicata in tempo reale sul gestionale della Sede.</p>
+              <div class="flex flex-wrap gap-2">
+                <a href="https://wa.me/${waPhone(COMPANY.cell)}?text=${encodeURIComponent(`📢 *COMUNICAZIONE CHIUSURA INTERVENTO — ${COMPANY.name}*\nTecnico: ${state.techName}\nScheda: ${closedCalloutT.code}\nCliente: ${closedCalloutT.clientName}\nEsito: Riparazione non eseguita — Diritto di chiamata € 50,00\nPagamento: ${closedCalloutT.paymentMethod}`)}" target="_blank" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold py-2.5 px-3 rounded-xl text-center">
+                  <i class="fa-brands fa-whatsapp mr-1"></i>Invia Conferma WhatsApp Sede
+                </a>
+                <button onclick="window.openTechReceiptModal('${esc(closedCalloutT.id)}')" class="bg-yellow-400 text-blue-950 font-extrabold py-2.5 px-3 rounded-xl">
+                  <i class="fa-solid fa-receipt mr-1"></i>Ricevuta € 50,00
+                </button>
+              </div>
+            </div>` : ""}
+
+          ${activeT ? renderTechWorkOrder(activeT) : ""}
+
+          <div class="bg-white rounded-2xl p-4 shadow-sm border-2 border-blue-200 space-y-2.5">
+            <h2 class="font-extrabold text-sm text-blue-950 flex items-center gap-2"><i class="fa-solid fa-calendar-day text-amber-500"></i> Avvisi Appuntamenti di Oggi (${todayList.length})</h2>
+            ${todayList.length ? todayList.map(t => `
+              <div class="rounded-xl p-3 bg-blue-50/70 border border-blue-100 space-y-1.5 text-xs">
+                <div class="flex justify-between font-bold">
+                  <span class="text-blue-900"><i class="fa-regular fa-clock mr-1"></i>${esc(t.apptSlot || "Oggi")}</span>
+                  <span class="font-mono text-slate-500">${esc(t.code)}</span>
+                </div>
+                <div class="text-sm">${renderClientHover(t.clientName, t.phone)} • <a href="tel:${cleanPhone(t.phone)}" class="text-blue-700 font-bold">${esc(t.phone)}</a></div>
+                <div class="text-slate-600"><i class="fa-solid fa-location-dot text-red-500 mr-1"></i>${esc([t.address, t.cap, t.city].filter(Boolean).join(", "))}</div>
+                <div class="font-semibold text-slate-800">${esc(t.appliance)} ${esc(t.brand)} — ${esc(t.defect)}</div>
+                <button onclick="window.navigateAndOpenTicket('${esc(t.id)}')" class="w-full mt-1 bg-blue-900 hover:bg-blue-800 text-white font-extrabold py-2.5 rounded-xl flex items-center justify-center gap-2">
+                  <i class="fa-solid fa-location-arrow text-yellow-400"></i> Naviga & Apri Scheda
+                </button>
+              </div>`).join("") : `<div class="text-xs text-slate-400 italic">Nessun appuntamento aperto previsto per oggi.</div>`}
+          </div>
+
+          <div class="bg-white rounded-2xl p-4 shadow-sm border space-y-3">
+            <div class="flex justify-between items-center">
+              <h3 class="font-extrabold text-sm text-blue-950">Schede Assegnate (${shownList.length})</h3>
+              <div class="flex gap-1 text-xs font-bold">
+                <button onclick="state.techFilter='open';renderMain()" class="px-2.5 py-1 rounded-xl ${state.techFilter==='open'?'bg-blue-900 text-white':'bg-slate-100'}">Aperte</button>
+                <button onclick="state.techFilter='closed';renderMain()" class="px-2.5 py-1 rounded-xl ${state.techFilter==='closed'?'bg-blue-900 text-white':'bg-slate-100'}">Chiuse</button>
+                <button onclick="state.techFilter='all';renderMain()" class="px-2.5 py-1 rounded-xl ${state.techFilter==='all'?'bg-blue-900 text-white':'bg-slate-100'}">Tutte</button>
+              </div>
+            </div>
+            <div class="space-y-2">
+              ${shownList.length ? shownList.map(t => `
+                <div class="border rounded-xl p-3 flex justify-between items-center gap-2 text-xs ${isClosedStatus(t.status) ? "bg-slate-50 opacity-85" : ""}">
+                  <div>
+                    <div class="font-bold text-blue-950">${esc(t.code)} • ${renderClientHover(t.clientName, t.phone)}</div>
+                    <div class="text-slate-600">${esc(t.appliance)} ${esc(t.brand)} • ${esc(t.apptDate || "-")}</div>
+                    <div class="text-[11px] font-bold ${t.status === "Preventivo non accettato" ? "text-rose-700" : isClosedStatus(t.status) ? "text-emerald-700" : "text-amber-700"}">${esc(t.status)} ${num(t.amount) > 0 ? `• ${eur(t.amount)}` : ""}</div>
+                  </div>
+                  <button onclick="state.techActiveTicketId='${esc(t.id)}';renderMain();window.scrollTo({top:0,behavior:'smooth'})" class="bg-yellow-400 text-blue-950 font-extrabold px-3 py-2 rounded-xl">Apri</button>
+                </div>`).join("") : `<div class="text-center text-xs text-slate-400 py-4">Nessuna scheda in questa vista.</div>`}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function renderTechWorkOrder(t) {
+      const quickPhrases = [
+        "Sostituzione pompa scarico e collaudo",
+        "Sostituzione resistenza e test isolamento",
+        "Sostituzione elettrovalvola carico acqua",
+        "Sostituzione cinghia / spazzole motore",
+        "Pulizia filtro, scarico e verifica generale",
+        "Ripristino cablaggio e reset scheda"
+      ];
+      const quickAmounts = [50, 80, 100, 120, 150];
+
+      return `
+        <form onsubmit="window.saveTechTicket(event, '${esc(t.id)}')" class="bg-white rounded-2xl shadow-lg border-2 border-blue-900 overflow-hidden text-xs">
+          <div class="bg-blue-900 text-white px-4 py-3 flex justify-between items-center">
+            <div><div class="text-[10px] text-yellow-400 font-bold uppercase">Scheda di Lavorazione</div><div class="font-extrabold text-sm">${esc(t.code)} — ${esc(t.clientName)}</div></div>
+            <button type="button" onclick="state.techActiveTicketId=null;renderMain()" class="text-blue-200 hover:text-white text-lg"><i class="fa-solid fa-xmark"></i></button>
+          </div>
+          <div class="p-4 space-y-3">
+            <div class="bg-slate-50 border rounded-xl p-2.5 space-y-1">
+              <div><strong>Indirizzo:</strong> ${esc([t.address, t.cap, t.city].filter(Boolean).join(", "))} <a href="${mapsUrl(t)}" target="_blank" class="text-blue-700 font-bold ml-1 underline">Maps ↗</a></div>
+              <div><strong>Apparecchio:</strong> ${esc(t.appliance)} ${esc(t.brand)} ${esc(t.model)}</div>
+              <div><strong>Difetto / Note Sede:</strong> ${esc(t.defect)}</div>
+            </div>
+
+            <!-- AZIONE 1: PRESA IN CARICO ISTANTANEA -->
+            ${t.status !== "In lavorazione" && !isClosedStatus(t.status) ? `
+              <button type="button" onclick="window.startTechWorkOrder('${esc(t.id)}')" class="w-full bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white font-black py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-2 text-xs">
+                <i class="fa-solid fa-play text-yellow-300"></i> Prendi in Carico / Inizio Intervento Ora
+              </button>` : `
+              <div class="bg-indigo-50 border border-indigo-200 text-indigo-900 rounded-xl px-3 py-2 font-bold flex items-center justify-between">
+                <span><i class="fa-solid fa-spinner fa-spin mr-1.5 text-indigo-600"></i>Stato attuale: ${esc(t.status)}</span>
+                ${t.startedAt ? `<span class="text-[11px]">Presa in carico alle ${esc(t.startedAt)}</span>` : ""}
+              </div>`}
+
+            <!-- AZIONE 2: SOSPESO IN ATTESA RICAMBI -->
+            <div class="bg-orange-50 border-2 border-orange-300 rounded-xl p-3 space-y-2">
+              <div class="text-[11px] font-extrabold text-orange-900 uppercase flex items-center gap-1.5">
+                <i class="fa-solid fa-box-open text-orange-600"></i> Sospeso — Richiesta Ricambio alla Sede
+              </div>
+              <input id="tk-pendingPart" value="${esc(t.pendingPart)}" placeholder="Ricambio ordinato / da ordinare (es. Pompa scarico)" class="w-full bg-white border border-orange-200 rounded-xl px-2.5 py-2 text-xs" />
+              <input id="tk-partSupplier" value="${esc(t.partSupplier)}" placeholder="Fornitore (es. Aswo, Ricambi Center, Casa Madre...)" class="w-full bg-white border border-orange-200 rounded-xl px-2.5 py-2 text-xs" />
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="text-[10px] font-bold text-orange-900">Costo Preventivo (€)</label>
+                  <input id="tk-suspQuote" type="number" step="0.01" value="${esc(t.amount)}" placeholder="0.00" class="w-full bg-white border border-orange-200 rounded-xl px-2.5 py-1.5 text-xs font-bold" />
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-orange-900">Acconto Ricevuto (€)</label>
+                  <input id="tk-suspDeposit" type="number" step="0.01" value="${esc(t.deposit)}" placeholder="0.00" class="w-full bg-white border border-orange-200 rounded-xl px-2.5 py-1.5 text-xs font-bold" />
+                </div>
+              </div>
+              <button type="button" onclick="window.suspendTechTicketForParts('${esc(t.id)}')" class="w-full bg-orange-600 hover:bg-orange-500 active:scale-[0.99] text-white font-black py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-2 text-xs">
+                <i class="fa-solid fa-pause"></i> Metti in Sospeso & Avvisa Sede per Ricambio
+              </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Stato Lavorazione</label>
+                <select id="tk-status" class="w-full mt-1 border rounded-xl px-2.5 py-2 font-bold">${STATUSES.map(s => `<option ${t.status===s?"selected":""}>${s}</option>`).join("")}</select>
+              </div>
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Rapporto Riparazione / Esito Intervento</label>
+                <div class="flex flex-wrap gap-1 my-1.5">
+                  ${quickPhrases.map(p => `
+                    <button type="button" onclick="window.appendTechQuickNote('${esc(p)}')" class="text-[10px] bg-blue-50 hover:bg-blue-100 text-blue-950 border border-blue-200 font-bold px-2 py-1 rounded-lg">+ ${esc(p)}</button>
+                  `).join("")}
+                </div>
+                <textarea id="tk-notes" rows="3" placeholder="Tocca i suggerimenti sopra o descrivi l'intervento eseguito..." class="w-full border rounded-xl px-2.5 py-2">${esc(t.repairNotes)}</textarea>
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">CF / P.IVA Cliente</label>
+                <input id="tk-cf" value="${esc(t.cf)}" class="w-full mt-1 border rounded-xl px-2.5 py-2 uppercase" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Titolo (Fidelity)</label>
+                <select id="tk-title" class="w-full mt-1 border rounded-xl px-2 py-2"><option ${t.title==="Sig."?"selected":""}>Sig.</option><option ${t.title==="Sig.ra"?"selected":""}>Sig.ra</option></select>
+              </div>
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Data di Nascita Cliente (Fidelity -10%)</label>
+                <input id="tk-dob" type="date" value="${esc(t.dob)}" class="w-full mt-1 border rounded-xl px-2.5 py-2" />
+              </div>
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Importo Intervento (€) — Tasti Rapidi</label>
+                <div class="flex flex-wrap gap-1.5 mt-1">
+                  <input id="tk-amount" type="number" step="0.01" value="${esc(t.amount)}" class="w-28 border rounded-xl px-2.5 py-2 font-extrabold" placeholder="0.00" />
+                  ${quickAmounts.map(a => `
+                    <button type="button" onclick="document.getElementById('tk-amount').value='${a.toFixed(2)}'" class="bg-slate-100 hover:bg-yellow-300 text-blue-950 font-extrabold px-2.5 py-1.5 rounded-xl border border-slate-200">€ ${a}</button>
+                  `).join("")}
+                </div>
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Acconto (€)</label>
+                <input id="tk-deposit" type="number" step="0.01" value="${esc(t.deposit)}" class="w-full mt-1 border rounded-xl px-2.5 py-2" />
+              </div>
+              <div>
+                <label class="font-bold text-slate-600">Costo Ricambio (€)</label>
+                <input id="tk-partCost" type="number" step="0.01" value="${esc(t.partCost)}" class="w-full mt-1 border rounded-xl px-2.5 py-2" />
+              </div>
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Forma di Pagamento</label>
+                <select id="tk-pay" class="w-full mt-1 border rounded-xl px-2 py-2 font-bold">${PAY_METHODS.map(p => `<option ${t.paymentMethod===p?"selected":""}>${p}</option>`).join("")}</select>
+              </div>
+              <div class="col-span-2">
+                <label class="font-bold text-slate-600">Foto Ricambio / Intervento</label>
+                <input type="file" accept="image/*" capture="environment" onchange="window.uploadTechPhoto(event, '${esc(t.id)}')" class="w-full mt-1 border rounded-xl p-1.5" />
+                ${t.photo ? `<img src="${t.photo}" class="mt-2 h-28 rounded-xl border object-cover" />` : ""}
+              </div>
+            </div>
+
+            <!-- PULSANTI CHIUSURA & SALVATAGGIO -->
+            <div class="space-y-2 pt-2 border-t">
+              <button type="button" onclick="window.completeTechWorkOrder('${esc(t.id)}')" class="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-black py-3 px-3 rounded-xl shadow flex items-center justify-center gap-2 text-xs sm:text-sm">
+                <i class="fa-solid fa-circle-check text-yellow-300"></i> Chiudi Riparazione Completata & Apri Ricevuta
+              </button>
+
+              <button type="button" onclick="window.closeTechTicketCalloutFee('${esc(t.id)}')" class="w-full bg-rose-600 hover:bg-rose-500 active:scale-[0.99] text-white font-black py-2.5 px-3 rounded-xl shadow flex items-center justify-center gap-2 text-xs">
+                <i class="fa-solid fa-euro-sign text-yellow-300"></i> Diritto di Chiamata € 50,00 — Chiudi & Comunica alla Sede
+              </button>
+
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="flex-1 bg-blue-900 text-white font-extrabold py-2.5 rounded-xl"><i class="fa-solid fa-cloud-arrow-up text-yellow-400 mr-1"></i>Salva Bozza</button>
+                <button type="button" onclick="window.openTechReceiptModal('${esc(t.id)}')" class="flex-1 bg-yellow-400 text-blue-950 font-extrabold py-2.5 rounded-xl"><i class="fa-solid fa-receipt mr-1"></i>Ricevuta PDF / WA</button>
+              </div>
+            </div>
+          </div>
+        </form>`;
+    }
+
+    window.appendTechQuickNote = (phrase) => {
+      const el = document.getElementById("tk-notes");
+      if (!el) return;
+      el.value = el.value.trim() ? `${el.value.trim()}. ${phrase}` : phrase;
+    };
+
+    window.startTechWorkOrder = async (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      const nowTime = new Date().toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+      t.status = "In lavorazione";
+      t.startedAt = nowTime;
+      t.techNoticeForSede = true;
+      t.techNoticeText = `Intervento preso in carico e avviato alle ${nowTime}`;
+      t.updatedAt = new Date().toISOString();
+      await syncTicketCloud(t);
+      toast(`Presa in carico registrata (${nowTime})!`);
+      renderMain();
+    };
+
+    window.suspendTechTicketForParts = async (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      applyTechFieldsToTicket(t);
+      const partInfo = document.getElementById("tk-pendingPart")?.value.trim() || "";
+      const supplierInfo = document.getElementById("tk-partSupplier")?.value.trim() || "";
+      const suspQuoteEl = document.getElementById("tk-suspQuote");
+      const suspDepEl = document.getElementById("tk-suspDeposit");
+      if (suspQuoteEl && suspQuoteEl.value !== "") t.amount = num(suspQuoteEl.value);
+      if (suspDepEl && suspDepEl.value !== "") t.deposit = num(suspDepEl.value);
+      if (!partInfo) {
+        document.getElementById("tk-pendingPart")?.focus();
+        return toast("Scrivi prima il ricambio da ordinare nel campo arancione!", "warn");
+      }
+      t.pendingPart = partInfo;
+      t.partSupplier = supplierInfo;
+      t.status = "Sospeso - In attesa ricambi";
+      t.techNoticeForSede = true;
+      t.techNoticeText = `Ricambio: ${partInfo}${supplierInfo ? " (" + supplierInfo + ")" : ""} • Prev: ${eur(t.amount)} • Acc: ${eur(t.deposit)}`;
+      if (!t.repairNotes) t.repairNotes = `Sospeso in attesa ricambio: ${partInfo}${supplierInfo ? " — Fornitore: " + supplierInfo : ""}`;
+      await syncTicketCloud(t);
+      if (t.dob) upsertFidelityFromClient({ title: t.title, name: t.clientName, phone: t.phone, email: t.email, dob: t.dob });
+      state.techActiveTicketId = null;
+      toast("Scheda messa in sospeso e richiesta inviata alla Sede!");
+      renderMain();
+    };
+
+    window.completeTechWorkOrder = async (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      applyTechFieldsToTicket(t);
+      t.status = "Completata";
+      t.techNoticeForSede = true;
+      t.techNoticeText = `Riparazione completata — ${t.repairNotes || "Collaudo OK"} (${eur(t.amount)})`;
+      await syncTicketCloud(t);
+      if (t.dob) upsertFidelityFromClient({ title: t.title, name: t.clientName, phone: t.phone, email: t.email, dob: t.dob });
+      if (t.repairNotes) autoLearnDiagnosis(t);
+      state.techActiveTicketId = null;
+      toast("Riparazione chiusa come Completata!");
+      renderMain();
+      window.openTechReceiptModal(t.id);
+    };
+
+    window.navigateAndOpenTicket = (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      state.techActiveTicketId = id;
+      renderMain();
+      window.open(mapsUrl(t), "_blank");
+    };
+
+    window.uploadTechPhoto = (e, id) => {
+      const f = e.target.files?.[0];
+      const t = state.tickets.find(x => x.id === id);
+      if (!f || !t) return;
+      const img = new Image();
+      img.onload = async () => {
+        const maxW = 800;
+        const scale = Math.min(1, maxW / img.width);
+        const c = document.createElement("canvas");
+        c.width = img.width * scale; c.height = img.height * scale;
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        t.photo = c.toDataURL("image/jpeg", 0.65);
+        await syncTicketCloud(t);
+        toast("Foto salvata e sincronizzata!");
+        renderMain();
+      };
+      img.src = URL.createObjectURL(f);
+    };
+
+    function applyTechFieldsToTicket(t) {
+      t.status = document.getElementById("tk-status").value;
+      t.repairNotes = document.getElementById("tk-notes").value.trim();
+      const pp = document.getElementById("tk-pendingPart")?.value.trim();
+      if (pp !== undefined) t.pendingPart = pp;
+      const ps = document.getElementById("tk-partSupplier")?.value.trim();
+      if (ps !== undefined) t.partSupplier = ps;
+      t.cf = document.getElementById("tk-cf").value.trim().toUpperCase();
+      t.title = document.getElementById("tk-title").value;
+      t.dob = document.getElementById("tk-dob").value;
+      t.amount = num(document.getElementById("tk-amount").value);
+      t.deposit = num(document.getElementById("tk-deposit").value);
+      t.partCost = num(document.getElementById("tk-partCost").value);
+      t.paymentMethod = document.getElementById("tk-pay").value;
+      t.updatedAt = new Date().toISOString();
+    }
+
+    window.saveTechTicket = async (e, id) => {
+      e.preventDefault();
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      applyTechFieldsToTicket(t);
+      await syncTicketCloud(t);
+      if (t.dob) upsertFidelityFromClient({ title: t.title, name: t.clientName, phone: t.phone, email: t.email, dob: t.dob });
+      if (t.status === "Completata" && t.repairNotes) autoLearnDiagnosis(t);
+      if (isClosedStatus(t.status)) state.techActiveTicketId = null;
+      toast("Rapportino salvato e sincronizzato con la Sede!");
+      renderMain();
+    };
+
+    window.closeTechTicketCalloutFee = async (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      applyTechFieldsToTicket(t);
+      t.amount = CALLOUT_FEE;
+      t.status = "Preventivo non accettato";
+      t.techNoticeForSede = true;
+      const baseNote = "Diritto di chiamata € 50,00 — Riparazione non eseguita";
+      t.repairNotes = t.repairNotes ? `${baseNote} (${t.repairNotes})` : baseNote;
+      await syncTicketCloud(t);
+      if (t.dob) upsertFidelityFromClient({ title: t.title, name: t.clientName, phone: t.phone, email: t.email, dob: t.dob });
+      state.lastCalloutClosedTicket = { ...t };
+      state.techActiveTicketId = null;
+      toast("Intervento chiuso a € 50,00 e comunicato alla Sede!");
+      renderMain();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    window.openTechReceiptModal = (id) => {
+      const t = state.tickets.find(x => x.id === id);
+      if (!t) return;
+      const waMsg = encodeURIComponent(`🧾 *RICEVUTA ${COMPANY.name}*\nScheda: ${t.code}\nCliente: ${t.clientName}\nIntervento: ${t.repairNotes || t.defect}\nTotale: ${eur(t.amount)} (Acconto: ${eur(t.deposit)})\nPagamento: ${t.paymentMethod}\n⚠️ Per la garanzia contattare il Centro Assistenza: ${COMPANY.tel} / ${COMPANY.cell}`);
+      openModal(`
+        <div class="w-full max-w-3xl max-h-[92vh] overflow-y-auto space-y-3">
+          <div class="bg-blue-950 text-white p-3 rounded-xl flex flex-wrap justify-between items-center gap-2 text-xs font-bold">
+            <span>Ricevuta Cliente — ${esc(t.code)}</span>
+            <div class="flex gap-1.5">
+              <button onclick="window.printReceiptPDF('${esc(t.id)}')" class="bg-yellow-400 text-blue-950 px-3 py-1.5 rounded-xl">PDF / Stampa</button>
+              <a href="https://wa.me/${waPhone(t.phone)}?text=${waMsg}" target="_blank" class="bg-emerald-600 text-white px-3 py-1.5 rounded-xl">WhatsApp</a>
+              <button onclick="window.closeModal()" class="bg-blue-800 text-white px-3 py-1.5 rounded-xl">Chiudi</button>
+            </div>
+          </div>
+          ${buildReceiptHTML(t, false)}
+        </div>`);
+      setTimeout(initSignaturePad, 30);
+    };
+
+    /* =========================================================================
+       17. RENDER PRINCIPALE & BOOTSTRAP
+       ========================================================================= */
+    function renderMain() {
+      const main = document.getElementById("main-content");
+      if (!main) return;
+      renderNavSuspendedDropdown();
+      if (state.role === "tecnico") {
+        main.innerHTML = renderTechApp();
+        return;
+      }
+      if (state.tab === "dashboard") main.innerHTML = renderDashboard();
+      else if (state.tab === "nuova") { main.innerHTML = renderTicketForm(); window.updateLocalDiagSuggestions(); }
+      else if (state.tab === "diagnosi") main.innerHTML = renderDiagnosiTab();
+      else if (state.tab === "magazzino") main.innerHTML = renderMagazzinoTab();
+      else if (state.tab === "amministrazione") main.innerHTML = renderAmministrazioneTab();
+      else if (state.tab === "ricevute") { main.innerHTML = renderRicevuteTab(); setTimeout(initSignaturePad, 30); }
+      else if (state.tab === "fidelity") main.innerHTML = renderFidelityTab();
+    }
+
+    (function boot() {
+      loadLocalCache();
+      const params = new URLSearchParams(window.location.search);
+
+      if (params.get("fb")) {
+        try {
+          const decoded = atob(params.get("fb"));
+          JSON.parse(decoded);
+          localStorage.setItem("rok_fb_config", decoded);
+        } catch {}
+      }
+
+      if (params.get("fidelity")) {
+        const code = params.get("fidelity");
+        const localCard = state.fidelity.find(f => f.code === code) || {
+          code,
+          name: params.get("fn") || "Cliente",
+          title: params.get("ft") || "Sig.",
+          dob: params.get("fb") || todayISO()
+        };
+        window.__publicFidelityCard = localCard;
+        document.getElementById("app-root").classList.add("hidden");
+        const pub = document.getElementById("fidelity-public-view");
+        pub.classList.remove("hidden");
+        pub.innerHTML = buildFidelityCardHTML(localCard, true);
+        return;
+      }
+
+      if (params.get("role") === "tecnico") state.role = "tecnico";
+      if (TECHS.includes(params.get("tech"))) state.techName = params.get("tech");
+      if (params.get("ticket")) state.techActiveTicketId = params.get("ticket");
+
+      renderHeaderLogo();
+      syncRoleButtons();
+      renderMain();
+      initFirebase();
+    })();
+  </script>
+</body>
+</html>
